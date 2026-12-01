@@ -22,6 +22,10 @@ Android 9+ · ARM64 · Kotlin & Jetpack Compose
 
 The interface uses a night-green notebook palette, mint accents, Instrument Sans, IBM Plex Mono, and a custom set of stationery-inspired icons.
 
+<p align="center">
+  <img src="docs/assets/storage-list.png" width="300" alt="Sir Knote's numbered storage list, showing fictional example boxes">
+</p>
+
 ## Install
 
 1. Download **[SirKnote.apk](https://github.com/ka2le/Sir-Knote/releases/latest/download/SirKnote.apk)** on your phone.
