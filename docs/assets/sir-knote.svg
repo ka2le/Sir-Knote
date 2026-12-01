@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 150">
+<g transform="translate(25,25) rotate(0 0 0)">
+<path d="M0,0H100V100H0Z" fill="#101713" stroke="none" stroke-width="0" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M-6,0H4L50,96H44L-6,28Z" fill="#2C3831" stroke="none" stroke-width="0" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M106,0H96L50,96H56L106,28Z" fill="#2C3831" stroke="none" stroke-width="0" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M4,0H96L50,96Z" fill="#90EFAC" stroke="none" stroke-width="0" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M46.5,29L31,18Q27,16 27,20V38Q27,42 31,40Z" fill="#101713" stroke="none" stroke-width="0" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M53.5,29L69,18Q73,16 73,20V38Q73,42 69,40Z" fill="#101713" stroke="none" stroke-width="0" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M53.2,60A3.2,3.2 0,1 1,46.8,60A3.2,3.2 0,1 1,53.2,60Z" fill="#101713" stroke="none" stroke-width="0" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M53.2,75A3.2,3.2 0,1 1,46.8,75A3.2,3.2 0,1 1,53.2,75Z" fill="#101713" stroke="none" stroke-width="0" stroke-linecap="butt" stroke-linejoin="miter"/>
+<path d="M47,21.5H53A3.5,3.5 0,0 1,56.5,25V33A3.5,3.5 0,0 1,53,36.5H47A3.5,3.5 0,0 1,43.5,33V25A3.5,3.5 0,0 1,47,21.5Z" fill="#101713" stroke="#90EFAC" stroke-width="2" stroke-linecap="butt" stroke-linejoin="miter"/>
+</g>
+</svg>

@@ -1,0 +1,17 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp"
+    android:viewportWidth="150" android:viewportHeight="150">
+    <!-- Chat artwork from the supplied SVG, using the regular icon's adaptive safe area. -->
+    <group android:translateX="25" android:translateY="25">
+        <clip-path android:pathData="M0,0H100V100H0Z"/>
+        <path android:fillColor="#101713" android:pathData="M0,0H100V100H0Z"/>
+        <path android:fillColor="#2C3831" android:pathData="M-6,0H4L50,96H44L-6,28Z"/>
+        <path android:fillColor="#2C3831" android:pathData="M106,0H96L50,96H56L106,28Z"/>
+        <path android:fillColor="#90EFAC" android:pathData="M4,0H96L50,96Z"/>
+        <path android:fillColor="#101713" android:pathData="M34,13H66Q75,13 75,22V32Q75,41 66,41H56.5L50,48.5L43.5,41H34Q25,41 25,32V22Q25,13 34,13Z"/>
+        <path android:fillColor="#90EFAC" android:pathData="M42.6,27A3.6,3.6 0,1 1,35.4,27A3.6,3.6 0,1 1,42.6,27Z"/>
+        <path android:fillColor="#90EFAC" android:pathData="M53.6,27A3.6,3.6 0,1 1,46.4,27A3.6,3.6 0,1 1,53.6,27Z"/>
+        <path android:fillColor="#90EFAC" android:pathData="M64.6,27A3.6,3.6 0,1 1,57.4,27A3.6,3.6 0,1 1,64.6,27Z"/>
+        <path android:fillColor="#101713" android:pathData="M53.2,60A3.2,3.2 0,1 1,46.8,60A3.2,3.2 0,1 1,53.2,60Z"/>
+        <path android:fillColor="#101713" android:pathData="M53.2,75A3.2,3.2 0,1 1,46.8,75A3.2,3.2 0,1 1,53.2,75Z"/>
+    </group>
+</vector>

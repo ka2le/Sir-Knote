@@ -1,0 +1,35 @@
+cmake_minimum_required(VERSION 3.31)
+project(aichat LANGUAGES C CXX)
+include(FetchContent)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+string(APPEND CMAKE_C_FLAGS_DEBUG " -O3 -DNDEBUG -gline-tables-only")
+string(APPEND CMAKE_CXX_FLAGS_DEBUG " -O3 -DNDEBUG -gline-tables-only")
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(GGML_NATIVE OFF CACHE BOOL "" FORCE)
+set(GGML_OPENMP OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_COMMON ON CACHE BOOL "" FORCE)
+set(LLAMA_OPENSSL OFF CACHE BOOL "" FORCE)
+set(LLAMA_SUBPROCESS OFF CACHE BOOL "" FORCE)
+set(LLAMA_BUILD_NUMBER 11960)
+set(LLAMA_BUILD_COMMIT 8642541)
+FetchContent_Declare(llama
+    URL "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/llama.cpp-b11960.tar.gz"
+    URL_HASH SHA256=2b37ffa871595f90b94164f6c510ad9a34bd7f94da21557cc9878587e163af37
+    EXCLUDE_FROM_ALL)
+FetchContent_MakeAvailable(llama)
+add_library(aichat SHARED chat.cpp)
+target_compile_features(aichat PRIVATE cxx_std_17)
+target_link_libraries(aichat PRIVATE llama-common log)
+target_link_options(aichat PRIVATE "-Wl,--exclude-libs,ALL")
+
+add_library(aichat_model_files SHARED model_files.cpp)
+target_compile_features(aichat_model_files PRIVATE cxx_std_17)
+target_link_libraries(aichat_model_files PRIVATE dl)
+
+add_library(litert_lm_c SHARED IMPORTED)
+set_target_properties(litert_lm_c PROPERTIES IMPORTED_NO_SONAME TRUE IMPORTED_LOCATION
+    "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}/liblitert-lm.so")
+add_library(aichat_litert SHARED litert_sessions.cpp)
+target_compile_features(aichat_litert PRIVATE cxx_std_17)
+target_include_directories(aichat_litert PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/../../../../third_party/litert-lm-c-api-1.0.0/include")
+target_link_libraries(aichat_litert PRIVATE litert_lm_c log)

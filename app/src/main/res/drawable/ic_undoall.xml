@@ -1,0 +1,4 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Undo: an anticlockwise swoop over the top, like a ledger correction. -->
+    <path android:pathData="M18.92,17.95A7.3,7.3 0 1 0 5.37,15.32M8.79,12.55L5.37,15.32L2.6,11.9" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

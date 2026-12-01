@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="46dp" android:height="26dp" android:viewportWidth="46" android:viewportHeight="26">
+    <!-- The bow tie from the launcher icon, with the knot separated so it reads as one tinted glyph. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M14.5,13L4,2Q0,0 0,4V22Q0,26 4,24Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M31.5,13L42,2Q46,0 46,4V22Q46,26 42,24Z"/>
+    <path android:fillColor="#FFFFFFFF" android:pathData="M20,5.5H26A3.5,3.5 0,0 1,29.5,9V17A3.5,3.5 0,0 1,26,20.5H20A3.5,3.5 0,0 1,16.5,17V9A3.5,3.5 0,0 1,20,5.5Z"/>
+</vector>

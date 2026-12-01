@@ -1,0 +1,32 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <uses-permission android:name="android.permission.INTERNET" />
+    <queries><package android:name="dev.kalle.leaf" /></queries>
+    <application android:label="@string/app_name" android:allowBackup="false" android:supportsRtl="true"
+        android:theme="@style/Theme.AIChat" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher">
+        <uses-native-library android:name="libOpenCL.so" android:required="false" />
+        <provider android:name=".BooksProvider" android:authorities="dev.kalle.aichat.books"
+            android:exported="true" android:grantUriPermissions="false" />
+        <uses-native-library android:name="libvndksupport.so" android:required="false" />
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="dev.kalle.aichat" android:host="chatgpt" android:path="/return" />
+            </intent-filter>
+        </activity>
+        <activity-alias android:name=".ChatLauncher" android:targetActivity=".MainActivity"
+            android:exported="true" android:label="@string/chat_launcher_name"
+            android:icon="@mipmap/ic_launcher_chat" android:roundIcon="@mipmap/ic_launcher_chat">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+    </application>
+</manifest>

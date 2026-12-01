@@ -1,0 +1,15 @@
+{
+  "release": "v0.19.1",
+  "c_api": "1.0.0",
+  "url": "https://github.com/google-ai-edge/LiteRT-LM/releases/download/v0.19.1/litert_lm_c_api-1.0.0.zip",
+  "archive_sha256": "1d430d80eaf536f696a4922270ba55eb3d112189ac198c3066d487a45e3b4d4c",
+  "binaries": {
+    "arm64-v8a": "d000b46697a43bfae6181f280240ddeff08ef25049902f42d54b35c519ec7764",
+    "x86_64": "750ed4218e57f5d73c4baaa107409b28c498f6f2570cdb89cf01c6fa3fefe8b4"
+  },
+  "packaging_fix": "Replaced redundant Android $ORIGIN DT_RUNPATH with DT_SONAME=liblitert-lm.so in place; only one 16-byte dynamic entry changed",
+  "packaged_binaries": {
+    "arm64-v8a": "2d471df0e2e6cb129274cd4767fbb18636c4fef786b5f1c3bb640af790a2a2b4",
+    "x86_64": "3af349bfdde707d13a7744015bae7c0ffc163fbcdb0ba74364c9cba0dac59b20"
+  }
+}

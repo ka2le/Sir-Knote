@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Calculator: display window and stud keys. -->
+    <path android:pathData="M7.2,2.8H16.8A2.2,2.2 0 0 1 19,5V19A2.2,2.2 0 0 1 16.8,21.2H7.2A2.2,2.2 0 0 1 5,19V5A2.2,2.2 0 0 1 7.2,2.8ZM9,5.8H15A1,1 0 0 1 16,6.8V8.4A1,1 0 0 1 15,9.4H9A1,1 0 0 1 8,8.4V6.8A1,1 0 0 1 9,5.8Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M7.65,13a1.05,1.05 0 1,0 2.1,0a1.05,1.05 0 1,0 -2.1,0ZM10.95,13a1.05,1.05 0 1,0 2.1,0a1.05,1.05 0 1,0 -2.1,0ZM14.25,13a1.05,1.05 0 1,0 2.1,0a1.05,1.05 0 1,0 -2.1,0ZM7.65,17a1.05,1.05 0 1,0 2.1,0a1.05,1.05 0 1,0 -2.1,0ZM10.95,17a1.05,1.05 0 1,0 2.1,0a1.05,1.05 0 1,0 -2.1,0ZM14.25,17a1.05,1.05 0 1,0 2.1,0a1.05,1.05 0 1,0 -2.1,0Z" android:fillColor="#FFFFFFFF"/>
+</vector>
