@@ -128,12 +128,12 @@ internal fun Glyph(icon: Int, modifier: Modifier = Modifier.size(20.dp), color: 
 // Bare icons by default; the filled variant is a mint key for the one action that moves things forward.
 @Composable
 internal fun Tool(icon: Int, label: String, enabled: Boolean = true, filled: Boolean = false,
-                  tint: Color = Muted, action: () -> Unit) {
+                  tint: Color = Muted, iconSize: Dp = 20.dp, action: () -> Unit) {
     Box(Modifier.size(48.dp).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         if (filled) Box(Modifier.size(40.dp).background(if (enabled) Mint else Line, Corner), contentAlignment = Alignment.Center) {
-            Glyph(icon, color = if (enabled) Night else Muted)
-        } else Glyph(icon, color = if (enabled) tint else tint.copy(alpha = .35f))
+            Glyph(icon, Modifier.size(iconSize), color = if (enabled) Night else Muted)
+        } else Glyph(icon, Modifier.size(iconSize), color = if (enabled) tint else tint.copy(alpha = .35f))
     }
 }
 

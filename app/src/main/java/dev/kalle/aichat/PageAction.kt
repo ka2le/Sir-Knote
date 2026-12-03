@@ -115,7 +115,8 @@ internal fun Note.applyFields(fields: Map<String, String>): Note {
         next = next.toMutableList().apply { val moving = removeAt(parts[0]!!); add(parts[1]!!, moving) }
     }
     fields["add_items"]?.lineSequence()?.filter { it.isNotBlank() }?.let { rows ->
-        next = next + rows.map { CheckItem(text = it.trim()) }
+        next = next + rows.map { CheckItem(text = it.trim(),
+            timestamp = System.currentTimeMillis().takeIf { effectiveKind() == TimestampedList.KIND }) }
     }
     return copy(title = fields["title"] ?: title, body = fields["body"] ?: body, items = next)
 }

@@ -1,5 +1,5 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
-    <!-- Horizontal divider with tiny triangles pointing toward it from above and below. -->
-    <path android:pathData="M4,12H20" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:fillColor="#00000000" android:strokeLineCap="round"/>
-    <path android:pathData="M9.5,5.5H14.5L12,9ZM9.5,18.5H14.5L12,15Z" android:fillColor="#FFFFFFFF"/>
+    <!-- Two section edges with a dotted break between them. -->
+    <path android:pathData="M4,4V6.5Q4,8.5 6,8.5H18Q20,8.5 20,6.5V4M4,20V17.5Q4,15.5 6,15.5H18Q20,15.5 20,17.5V20" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.6" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M3.2,11.2H4.8V12.8H3.2ZM8.5,11.2H10.1V12.8H8.5ZM13.9,11.2H15.5V12.8H13.9ZM19.2,11.2H20.8V12.8H19.2Z" android:fillColor="#FFFFFFFF"/>
 </vector>

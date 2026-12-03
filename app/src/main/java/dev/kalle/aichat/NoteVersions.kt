@@ -66,6 +66,7 @@ internal fun Note.versionLines(): List<VersionLine> = buildList {
     if (body.isNotEmpty()) body.lines().forEach { line(it) }
     items.forEach { row ->
         row.passage?.let { line("Passage · page ${it.pageNumber ?: it.page}"); it.quote.lines().forEach { text -> line(text) } }
+        if (row.timestamp != null || row.timestampDraft != null) line(TimestampedList.display(row))
         val text = if (row.section) "--- ${row.text} ---" else "${if (row.checked) "☑" else "☐"} ${row.text}"
         text.lines().forEach { line(it) }
         if (row.sectionColor != null || row.colorBelow) line("Section colour: ${row.sectionColor ?: "Default"} · Colour rows below: ${row.colorBelow}", VersionField.SECTION_COLOUR)

@@ -27,7 +27,8 @@ internal data class NotesUi(
     val redo get() = history.redo
 }
 internal data class NoteUndo(val label: String, val before: List<Note>, val afterIds: Set<String>, val editKey: String? = null,
-                             val overview: Boolean = false, val retagging: Boolean = false, val sort: NoteSort? = null)
+                             val overview: Boolean = false, val retagging: Boolean = false, val sort: NoteSort? = null,
+                             val tagId: String? = null)
 
 private data class Save(val change: NoteChange? = null, val tag: NoteTag? = null, val related: List<NoteChange> = emptyList(),
                         val deletedTag: String? = null, val flushed: CompletableDeferred<Unit>? = null)
@@ -62,7 +63,7 @@ internal class NotesController(private val context: Context, private val scope: 
                     val changed=state.notes.filter { it.id in ids } != linked
                     state.copy(notes=state.notes.filterNot { it.id in ids } + linked,
                         editor=state.editor?.takeUnless { it in ids && linked.none { n -> n.id == it } },
-                        history=if (changed) state.history.without(ids) else state.history)
+                        history=if (changed) state.history.withoutContentChanges(ids) else state.history)
                 }
             }
         }
@@ -77,7 +78,7 @@ internal class NotesController(private val context: Context, private val scope: 
                     state.copy(notes = state.notes.filterNot { it.id == BooksWire.NOTE_ID } + listOfNotNull(next),
                         catalog = state.catalog + listOfNotNull(tag),
                         editor = state.editor?.takeUnless { it == BooksWire.NOTE_ID && next == null },
-                        history = if (differentContent) state.history.without(setOf(BooksWire.NOTE_ID)) else state.history)
+                        history = if (differentContent) state.history.withoutContentChanges(setOf(BooksWire.NOTE_ID)) else state.history)
                 }
             }
         }
@@ -195,10 +196,12 @@ internal class NotesController(private val context: Context, private val scope: 
         (note.needsSummary || (note.needsTags && canTag(note)) ||
             (note.id in mutable.value.discovering && note.hasContent && canTag(note)))
 
-    fun create(list: Boolean) {
+    fun create(list: Boolean, tagIds: Set<String> = emptySet()) {
         if (!mutable.value.ready) return
         leave()
-        val note = Note(checklist = list, items = if (list) listOf(CheckItem()) else emptyList())
+        val inherited = mutable.value.catalog.filter { it.id in tagIds }.map { it.name }.toSet()
+        val note = Note(checklist = list, items = if (list) listOf(CheckItem()) else emptyList(),
+            tags = inherited)
         mutable.update { it.copy(notes = listOf(note) + it.notes, editor = note.id, focusNew = note.id, history = NoteHistory()) }
         browsing = mutable.value.notes.sortedByDescending { it.updated }.map { it.id }
     }
@@ -322,7 +325,11 @@ internal class NotesController(private val context: Context, private val scope: 
         val old = find(id)?.items?.find { it.id == itemId } ?: return
         val changed = transform(old)
         val next = if (changed.section) changed.copy(checked = false) else changed
-        val editKey = "item:$id:$itemId".takeIf { next.text != old.text && next.copy(text = old.text) == old }
+        val editKey = when {
+            next.text != old.text && next.copy(text = old.text) == old -> "item:$id:$itemId"
+            next != old && next.copy(timestamp = old.timestamp, timestampDraft = old.timestampDraft) == old -> "timestamp:$id:$itemId"
+            else -> null
+        }
         edit(id, editKey) { note -> note.copy(items = note.items.map { if (it.id == itemId) next else it }) }
     }
     fun mergeItemUp(id: String, itemId: String): ListItemMerge? {
@@ -346,7 +353,8 @@ internal class NotesController(private val context: Context, private val scope: 
             val last = note.items.filterNot { it.section }.mapNotNull { storageBox(it.text)?.label?.takeWhile(Char::isDigit)?.toLongOrNull() }.maxOrNull() ?: 0L
             "${last + 1} - "
         } else ""
-        val item = CheckItem(text = text, checked = !section && after != null && note.items[index - 1].checked, section = section)
+        val item = CheckItem(text = text, checked = !section && after != null && note.items[index - 1].checked, section = section,
+            timestamp = System.currentTimeMillis().takeIf { !section && note.effectiveKind() == TimestampedList.KIND })
         edit(id) { it.copy(items = it.items.toMutableList().apply { add(index, item) }) }
         return item.id
     }
@@ -383,6 +391,21 @@ internal class NotesController(private val context: Context, private val scope: 
     fun toggleTag(id: String, name: String) {
         val note = find(id) ?: return
         setTags(id, if (name in note.tags) note.tags - name else note.tags + name)
+    }
+    fun tagSelected(ids: Set<String>, tagId: String, add: Boolean) {
+        val tag = mutable.value.catalog.find { it.id == tagId } ?: return
+        val before = mutable.value.notes.filter { it.id in ids && (tag.name in it.tags) != add }
+        if (before.isEmpty()) return
+        val changes = before.map { note -> note.copy(
+            tags = if (add) note.tags + tag.name else note.tags - tag.name,
+            taggedRevision = note.revision, autoTagEmpty = false) }
+        if (forcedTag in ids) forcedTag = null
+        if (mutable.value.tagging in ids) stop?.stop()
+        val committed = save(Save(related = changes.map { NoteChange(it.id, it) }))
+        val changed = changes.associate { it.id to if (it.id in committed) committed[it.id] else it }
+        mutable.update { state -> state.copy(notes = state.notes.mapNotNull { if (it.id in changed) changed[it.id] else it },
+            history = state.history.record(NoteUndo("Selected notes tagged", before, changed.keys, overview = true, tagId = tagId))) }
+        if (before.any { it.alwaysContext }) refreshPrompt()
     }
     fun metadata(id: String, transform: (Note) -> Note) {
         val note = find(id) ?: return
@@ -441,7 +464,14 @@ internal class NotesController(private val context: Context, private val scope: 
             sort = change.sort?.let { mutable.value.sort })
         forcedTag = null
         mutable.update { it.copy(discovering = emptySet()) }
-        val restored = change.before.map { old ->
+        val restored = change.before.mapNotNull { old ->
+            if (change.tagId != null) {
+                // Undo this membership only: linked content and unrelated metadata may have changed since tagging.
+                val current = find(old.id) ?: return@mapNotNull null
+                val tag = mutable.value.catalog.find { it.id == change.tagId } ?: return@mapNotNull current
+                return@mapNotNull current.copy(tags = if (tag.name in old.tags) current.tags + tag.name else current.tags - tag.name,
+                    taggedRevision = current.revision, autoTagEmpty = false)
+            }
             val summaryOnly = change.label == "Summary edited"
             val revision = if (summaryOnly) find(old.id)?.revision ?: old.revision else maxOf(old.revision, find(old.id)?.revision ?: 0) + 1
             old.copy(revision = revision, taggedRevision = if (!old.needsTags) revision else old.taggedRevision,
@@ -449,8 +479,9 @@ internal class NotesController(private val context: Context, private val scope: 
                 summaryRevision = if (!old.needsSummary) revision else old.summaryRevision)
         }
         stop?.stop()
-        change.afterIds.forEach { id -> save(Save(NoteChange(id, restored.find { it.id == id }))) }
-        mutable.update { it.copy(notes = it.notes.filterNot { n -> n.id in change.afterIds } + restored,
+        val affected = if (change.tagId != null) restored.map { it.id }.toSet() else change.afterIds
+        affected.forEach { id -> save(Save(NoteChange(id, restored.find { it.id == id }))) }
+        mutable.update { it.copy(notes = it.notes.filterNot { n -> n.id in affected } + restored,
             editor = it.editor?.takeUnless { id -> id in change.afterIds && restored.none { note -> note.id == id } },
             failed = it.failed - change.afterIds) }
         refreshPrompt()

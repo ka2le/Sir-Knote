@@ -307,7 +307,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
         main { vm.showTab(WorkspaceTab.NOTES) }
         tap("Work") // Keep a filter active through the rename.
         tap("Settings"); tap("Tags")
-        val critters = bounds(label("Projects")); val idea = bounds(label("Idea"))
+        val critters = bounds(label("CrittersRobotsDragons")); val idea = bounds(label("Idea"))
         check(critters.top == idea.top && critters.left < idea.left) { "Tags are not in two columns" }
         capture("tags")
         tap("Work")
@@ -331,7 +331,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
         }
         stage = "two filter rows beside search"
         val search = bounds(label("Search"))
-        val allFilter = bounds(label("All")); val crdFilter = bounds(label("Projects"))
+        val allFilter = bounds(label("All")); val crdFilter = bounds(label("CrittersRobotsDragons"))
         check(allFilter.left > search.left && crdFilter.top > allFilter.top && allFilter.left == crdFilter.left)
         capture("short-filters")
         tap("All")

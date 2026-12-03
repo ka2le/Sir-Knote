@@ -58,10 +58,11 @@ internal fun PromptEditor(note: Note, catalog: List<NoteTag>, preview: (String) 
         LazyColumn(Modifier.fillMaxSize().then(tapToType), contentPadding = PaddingValues(bottom = 40.dp)) {
             item(key = "header") {
                 Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp)) {
-                    Row(verticalAlignment = Alignment.Top) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         NoteField(note.title, "Title", { change(note.copy(title = it)) }, Type.title.copy(color = Ink),
                             Modifier.weight(1f), next = { if (view == "Edit") bodyFocus.requestFocus() })
                         if (note.promptChanged()) Tool(R.drawable.ic_retry, "Reset ${note.heading}", tint = Mint) { focus.clearFocus(); reset() }
+                        EditMetadataTool(note) { focus.clearFocus(); tags = true }
                     }
                     MetaLine(note, catalog) { focus.clearFocus(); tags = true }
                     if (view != "Edit") QuietButton("$view · back to edit", color = Mint) { view = "Edit" }

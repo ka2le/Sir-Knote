@@ -73,6 +73,15 @@ private const val CARD_INSET = 12
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
+private fun ListCreationTool(icon: Int, label: String, action: () -> Unit) {
+    TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
+        Tool(icon, label, tint = Mint, iconSize = 32.dp, action = action)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
 internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController, task: (Boolean) -> Unit, complete: Complete,
                         sorting: Boolean = false, busy: Boolean = false, keepLinked: Boolean = false, syncToKeep: (() -> Unit)? = null,
                          activity: NotesActivity? = null, resync: (() -> Unit)? = null,
@@ -86,6 +95,12 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
     var previewId by rememberSaveable { mutableStateOf<String?>(null) }
     var sectionSettings by rememberSaveable { mutableStateOf<String?>(null) }
     var pullHint by remember { mutableStateOf<String?>(null) }
+    val list = rememberLazyListState()
+    var sections by remember { mutableStateOf(false) }
+    var sectionJump by remember { mutableStateOf<String?>(null) }
+    val indexSections = note.items.filter { it.section }.takeIf {
+        note.checklist && note.effectiveKind() != BookNotesWire.KIND && it.size >= 2 && note.items.count { row -> !row.section } >= 40
+    }.orEmpty()
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
@@ -116,6 +131,13 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
             "storage" -> Tool(R.drawable.ic_sort, "Sort by box number", enabled = note.items.count { !it.section } > 1) {
                 focus.clearFocus(); controller.sort(note.id, "number")
             }
+            TimestampedList.KIND -> TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+                tooltip = { PlainTooltip { Text(if (note.items.count { !it.section } > 1) "Sort oldest first" else "Add two entries to sort") } },
+                state = rememberTooltipState()) {
+                Tool(R.drawable.ic_sort, "Sort oldest first", enabled = note.items.count { !it.section } > 1) {
+                    focus.clearFocus(); controller.sort(note.id, "time")
+                }
+            }
         }
         if (freeText) {
             if (note.id in state.importing) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
@@ -129,6 +151,7 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
         Box {
             Tool(R.drawable.ic_more, "Note options") { menu = true }
             Menu(menu, { menu = false }) {
+                if (indexSections.isNotEmpty()) MenuAction("Sections") { menu = false; sections = true }
                 if (note.checklist && kind != BookNotesWire.KIND) {
                     if (note.items.any { !it.section && it.checked }) MenuAction("Uncheck all") {
                         menu = false; focus.clearFocus(); controller.undoable(note.id, "All items unchecked") { n -> n.copy(items = n.items.map { it.copy(checked = false) }) }
@@ -159,12 +182,22 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
                 }
                 MenuAction("Delete", color = Danger) { menu = false; focus.clearFocus(); controller.delete(note.id) }
             }
+            Menu(sections && indexSections.isNotEmpty(), { sections = false }) {
+                indexSections.forEachIndexed { index, section ->
+                    val name = section.text.ifBlank { "Untitled section" }
+                    val duplicate = indexSections.count { it.text == section.text } > 1
+                    MenuAction(if (duplicate || section.text.isBlank()) "$name · ${index + 1}" else name,
+                        color = section.sectionColor?.let { Color(it) } ?: Ink) {
+                        focus.clearFocus(); keyboard?.hide()
+                        sections = false; sectionJump = section.id
+                    }
+                }
+            }
         }
     }
 
     if (versions) NoteVersionScreen(note.id, controller) { versions = false }
 
-    val list = rememberLazyListState()
     val drag = remember { ChecklistDrag() }
     var editingRow by remember { mutableStateOf<String?>(null) }
     var focusItem by remember { mutableStateOf(note.items.firstOrNull()?.id?.takeIf { state.focusNew == note.id }) }
@@ -179,6 +212,15 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
     val bookComments = remember(note.items) { note.orderedBookComments() }
     val unchecked = visibleItems.filter { it.section || !it.checked }
     val checked = visibleItems.filter { !it.section && it.checked }
+    LaunchedEffect(sectionJump) {
+        val target = sectionJump ?: return@LaunchedEffect
+        val index = unchecked.indexOfFirst { it.id == target }
+        if (index >= 0) {
+            focusItem = null; focus.clearFocus(); keyboard?.hide()
+            list.scrollToItem(index + 1)
+        }
+        sectionJump = null
+    }
     LaunchedEffect(state.match) {
         val match = state.match ?: return@LaunchedEffect
         val keys = buildList {
@@ -228,12 +270,15 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
         LazyColumn(Modifier.fillMaxSize().then(reorder).then(tapToType), state = list, contentPadding = PaddingValues(bottom = 92.dp)) {
             item(key = "header") {
                 Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp)) {
-                    NoteField(note.title, "Title", { title -> controller.edit(note.id, "title:${note.id}") { it.copy(title = title) } },
-                         Type.title.copy(color = Ink), Modifier.fillMaxWidth(), highlight = highlight("title"), next = {
-                            if (!note.checklist || bookNotes && bookBody) bodyFocus.requestFocus()
-                            else if (bookNotes) bookComments.firstOrNull()?.let { focusItem = it.id }
-                            else (unchecked.firstOrNull() ?: checked.firstOrNull())?.let { focusItem = it.id } ?: addItem()
-                        })
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        NoteField(note.title, "Title", { title -> controller.edit(note.id, "title:${note.id}") { it.copy(title = title) } },
+                            Type.title.copy(color = Ink), Modifier.weight(1f), highlight = highlight("title"), next = {
+                                if (!note.checklist || bookNotes && bookBody) bodyFocus.requestFocus()
+                                else if (bookNotes) bookComments.firstOrNull()?.let { focusItem = it.id }
+                                else (unchecked.firstOrNull() ?: checked.firstOrNull())?.let { focusItem = it.id } ?: addItem()
+                            })
+                        EditMetadataTool(note) { focus.clearFocus(); tags = true }
+                    }
                     MetaLine(note, state.catalog, keepLinked, keepEntry, openKeep) { focus.clearFocus(); tags = true }
                     if (storage) {
                         val boxes = note.items.filterNot { it.section }.mapNotNull { storageBox(it.text) }
@@ -272,6 +317,7 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
                                 controller.undoable(note.id, if (item.section) "Section deleted" else "Item deleted") { it.copy(items = it.items.filterNot { old -> old.id == item.id }) }
                             },
                             add = { addItem(item.id) }, kind = kind, notes = state.notes, complete = complete,
+                            editTimestamp = { value -> controller.item(note.id, item.id) { TimestampedList.edit(it, value) } },
                             split = { range ->
                                 controller.splitItem(note.id, item.id, range.start, range.end)?.let {
                                     focusCursor = it.cursor; focusItem = it.target
@@ -308,9 +354,10 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
             } else if (note.checklist) {
                 section(unchecked)
                 item(key = "add") {
-                    Row(Modifier.fillMaxWidth().padding(start = inset + Grip), verticalAlignment = Alignment.CenterVertically) {
-                        Tool(R.drawable.ic_plus, "Add checklist item", tint = Mint, action = { addItem() })
-                        if (kind != BooksWire.KIND) Tool(R.drawable.ic_divider, "Add section", tint = Mint, action = { addItem(section = true) })
+                    Row(Modifier.fillMaxWidth().padding(end = 16.dp), horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        ListCreationTool(R.drawable.ic_plus, "Add checklist item") { addItem() }
+                        if (kind != BooksWire.KIND) ListCreationTool(R.drawable.ic_divider, "Add section") { addItem(section = true) }
                     }
                 }
             } else {
@@ -391,7 +438,7 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
         dragHandle = { BottomSheetDefaults.DragHandle(color = Line) }) {
         EditTags(note, state, controller, openRoute = { id -> tags = false; focus.clearFocus(); controller.openRoute(id) }) { value ->
             itemQuery = ""; themeFilter = null
-            controller.metadata(note.id) { it.copy(listKind = value) }
+            controller.metadata(note.id) { it.withListKind(value) }
         }
     }
     val photo = note.photos.find { it.id == previewId }
@@ -412,6 +459,21 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
 }
 
 // Tags matter in the overview; inside a note they shrink to one quiet line. The whole line opens the tag sheet.
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun EditMetadataTool(note: Note, action: () -> Unit) {
+    val label = when (note.noteType) {
+        NoteType.TEXT -> "Edit note"
+        NoteType.LIST -> "Edit list"
+        NoteType.BOOK -> "Edit book notes"
+        NoteType.SYSTEM_PROMPT -> "Edit system prompt"
+    }
+    TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
+        Tool(R.drawable.ic_edit, label, action = action)
+    }
+}
+
 @Composable
 internal fun MetaLine(note: Note, catalog: List<NoteTag>, keepLinked: Boolean = false,
                       keepEntry: KeepEntryActivity? = null, openKeep: (() -> Unit)? = null, editTags: () -> Unit) {
@@ -436,7 +498,8 @@ private fun KindPicker(kind: String, choose: (String) -> Unit) {
     }
     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("plain" to "General", "shopping" to "Shopping", "store_order" to "Store order", "storage" to "Storage").forEach { (value, label) ->
+        listOf("plain" to "General", "shopping" to "Shopping", "store_order" to "Store order", "storage" to "Storage",
+            TimestampedList.KIND to "Time stamped").forEach { (value, label) ->
             val selected = kind == value
             Text(label, Modifier.clip(RoundedCornerShape(3.dp)).background(if (selected) Pine else Color.Transparent)
                 .selectable(selected, role = Role.RadioButton) { choose(value) }.padding(horizontal = 10.dp, vertical = 11.dp),
@@ -542,6 +605,7 @@ internal fun NoteField(value: String, hint: String, change: (String) -> Unit, st
 private fun ChecklistRow(item: CheckItem, takeFocus: Boolean, focused: () -> Unit, dragging: Boolean,
                          onEditing: (Boolean) -> Unit, edit: (String) -> Unit, toggle: () -> Unit, remove: () -> Unit, add: () -> Unit,
                          kind: String, notes: List<Note>, complete: Complete,
+                         editTimestamp: (String) -> Unit,
                          split: (TextRange) -> Unit,
                          mergeUp: () -> Boolean, focusCursor: Int?,
                          rowColor: Color?, configure: () -> Unit,
@@ -605,6 +669,23 @@ private fun ChecklistRow(item: CheckItem, takeFocus: Boolean, focused: () -> Uni
                 Caps(theme(item.text, kind), Modifier.padding(top = 7.dp))
             }
             if (active) Tool(R.drawable.ic_close, "Delete item", tint = Faint, action = remove)
+        }
+    } else if (kind == TimestampedList.KIND) {
+        Row(Modifier.fillMaxWidth().alpha(if (dragging) .35f else 1f)
+            .background(rowColor?.copy(alpha = .10f) ?: Color.Transparent)
+            .onFocusChanged { active = it.hasFocus; onEditing(it.hasFocus) }
+            .drawBehind { drawLine(Rule, Offset(0f, size.height), Offset(size.width, size.height), .6.dp.toPx()) }
+            .padding(start = 6.dp, end = 12.dp), verticalAlignment = Alignment.Top) {
+            handle()
+            tick()
+            Column(Modifier.width((92 * LocalDensity.current.fontScale).dp).padding(top = 5.dp, end = 10.dp)) {
+                TimestampFields(item, editTimestamp, requester) { requester.requestFocus(); keyboard?.show() }
+            }
+            NoteField(item.text, "Item", edit, Type.item.copy(color = if (item.checked) Faint else Ink,
+                textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None),
+                Modifier.weight(1f).focusRequester(requester).padding(vertical = 12.dp), next = add, notes = notes,
+                complete = complete, highlight = highlight, mergeUp = mergeUp, focusCursor = focusCursor, split = split)
+            Box(Modifier.size(48.dp)) { if (active) Tool(R.drawable.ic_close, "Delete item", tint = Faint, action = remove) }
         }
     } else {
         // Every other list is one compact, ruled row. The delete key appears only on the row being edited.

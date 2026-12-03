@@ -66,9 +66,9 @@ class NoteSuggestionsTest {
 
     @Test fun customTagInstructionsKeepTheirMeaningWithTheCombinedResponseContract() {
         val templates = PromptTemplate.entries.associateWith { it.system } +
-            (PromptTemplate.TAGS to "{{shared}}\nPrefer Work for work projects.\n{{tag_catalog}}\nReturn only a tag array.")
+            (PromptTemplate.TAGS to "{{shared}}\nPrefer Work for ERP projects.\n{{tag_catalog}}\nReturn only a tag array.")
         val prompt = assembleSystemPrompt(PromptMode.TAGS, templates, emptyList())
-        assertTrue(prompt.contains("Prefer Work for work projects."))
+        assertTrue(prompt.contains("Prefer Work for ERP projects."))
         assertTrue(prompt.contains("Required response for this operation:"))
         assertTrue(prompt.contains("\"summary\":\"context · core point\""))
         assertTrue(prompt.contains("Never invent names or facts."))

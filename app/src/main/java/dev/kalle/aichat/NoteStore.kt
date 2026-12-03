@@ -17,6 +17,7 @@ internal data class CheckItem(
     val id: String = newId(), val text: String = "", val checked: Boolean = false,
     val section: Boolean = false, val sectionColor: Long? = null, val colorBelow: Boolean = section,
     val passage: BookNotesWire.Passage? = null,
+    val timestamp: Long? = null, val timestampDraft: String? = null,
 )
 internal data class Photo(val id: String, val name: String)
 internal data class NoteTag(val name: String, val color: Long, val meaning: String = "",
@@ -27,10 +28,10 @@ internal data class NoteTag(val name: String, val color: Long, val meaning: Stri
 internal enum class NoteType(val label: String) { TEXT("Note"), LIST("List"), SYSTEM_PROMPT("System prompt"), BOOK("Book notes") }
 
 internal val starterTags = listOf(
-    NoteTag("Projects", 0xFF91DBAD, "Projects, plans and their development", "Projects"),
+    NoteTag("CrittersRobotsDragons", 0xFF91DBAD, "My board game CrittersRobotsDragons, its design, rules and development", "CRD"),
     NoteTag("Idea", 0xFFFFCA79, "An idea, invention or possible project"),
     NoteTag("Philosophy / Shower Thought", 0xFFC5A8F5, "A reflection, philosophical question or shower thought", "Phil"),
-    NoteTag("Work", 0xFF8FBFF7, "Professional tasks, meetings and workplace projects"),
+    NoteTag("Work", 0xFF8FBFF7, "Work topics including ERP, Webclient, sales orders and business software"),
     NoteTag("App", 0xFF7AD6D2, "An app, app development or a software feature"),
     NoteTag("Game", 0xFFF6A5AE, "Board games, video games or game design"),
     NoteTag("Food", 0xFFECAA7E, "Ingredients, cooking, recipes, meals or groceries"),
@@ -77,7 +78,8 @@ private fun <T> JSONArray.mapObjects(f: (JSONObject) -> T) = List(length()) { f(
 internal fun Note.encode() = JSONObject().apply {
     put("list", checklist); put("title", title); put("body", body)
     put("items", JSONArray(items.map { JSONObject().put("id", it.id).put("text", it.text).put("checked", it.checked)
-        .put("section", it.section).put("sectionColor", it.sectionColor ?: JSONObject.NULL).put("colorBelow", it.colorBelow).put("passage", it.passage?.json() ?: JSONObject.NULL) }))
+        .put("section", it.section).put("sectionColor", it.sectionColor ?: JSONObject.NULL).put("colorBelow", it.colorBelow).put("passage", it.passage?.json() ?: JSONObject.NULL)
+        .put("timestamp", it.timestamp ?: JSONObject.NULL).put("timestampDraft", it.timestampDraft ?: JSONObject.NULL) }))
     put("photos", JSONArray(photos.map { JSONObject().put("id", it.id).put("name", it.name) }))
     put("autoTagEmpty", autoTagEmpty)
     put("tags", JSONArray(tags)); put("rev", revision); put("tagRev", taggedRevision); put("updated", updated)
@@ -97,12 +99,14 @@ internal fun decodeNote(id: String, json: String): Note {
         j.getJSONArray("items").mapObjects {
             val section = it.optBoolean("section")
             CheckItem(it.getString("id"), it.getString("text"), !section && it.getBoolean("checked"), section,
-                if (it.opt("sectionColor") is Number) it.getLong("sectionColor") else null, it.optBoolean("colorBelow"), it.optJSONObject("passage")?.let(BookNotesWire::passage))
+                if (it.opt("sectionColor") is Number) it.getLong("sectionColor") else null, it.optBoolean("colorBelow"), it.optJSONObject("passage")?.let(BookNotesWire::passage),
+                timestamp = if (it.opt("timestamp") is Number) it.getLong("timestamp") else null,
+                timestampDraft = it.opt("timestampDraft") as? String)
         },
         j.getJSONArray("photos").mapObjects { Photo(it.getString("id"), it.getString("name")) },
         List(tags.length()) { tags.getString(it) }.toSet(), j.getLong("rev"), j.getLong("tagRev"), j.getLong("updated"),
         j.optBoolean("pinned"), j.optBoolean("context"),
-        j.optString("kind", "plain").takeIf { it in setOf("plain", "shopping", "store_order", "storage", BooksWire.KIND, BookNotesWire.KIND) } ?: "plain", j.optBoolean("cards"),
+        j.optString("kind", "plain").takeIf { it in setOf("plain", "shopping", "store_order", "storage", TimestampedList.KIND, BooksWire.KIND, BookNotesWire.KIND) } ?: "plain", j.optBoolean("cards"),
         j.optString("storeOrderId").takeIf { j.opt("storeOrderId") is String && it.isNotBlank() },
         color = if (j.opt("color") is Number) j.getLong("color") else null,
         overviewOrder = if (j.opt("overviewOrder") is Number) j.getLong("overviewOrder") else null,

@@ -46,12 +46,14 @@ internal fun storageBox(text: String): StorageBox? =
 
 // Only an explicit selection enables a specialised list view.
 internal fun Note.effectiveKind(): String =
-    if (checklist && listKind in setOf("shopping", "store_order", "storage", BooksWire.KIND, BookNotesWire.KIND)) listKind else "plain"
+    if (checklist && listKind in setOf("shopping", "store_order", "storage", TimestampedList.KIND, BooksWire.KIND, BookNotesWire.KIND)) listKind else "plain"
 
 internal fun Note.allowsAutoTag(synced: Boolean): Boolean =
     promptTemplate == null && effectiveKind() == "plain" && !(checklist && synced && tags.isNotEmpty())
 
 internal fun sortedItems(note: Note, mode: String, context: List<Note>): List<CheckItem> {
+    if (mode == "time") return note.items.sortedBetweenSections({ it.section },
+        compareBy<CheckItem> { if (it.timestampDraft == null) it.timestamp ?: Long.MAX_VALUE else Long.MAX_VALUE })
     val kind = note.effectiveKind()
     val departments = if (kind == "shopping") shopDepartments else storageThemes
     // An attached store-route note can list department names in the desired order.
@@ -79,6 +81,7 @@ internal fun Note.contextDocument() = org.json.JSONObject().put("id", id).put("t
     .put("items", org.json.JSONArray(items.mapIndexed { index, row -> org.json.JSONObject()
         .put("row", index + 1).put("text", row.text).put("checked", row.checked).apply {
             row.passage?.let { put("passage",it.json()) }
+            if (row.timestamp != null || row.timestampDraft != null) put("datetime", TimestampedList.display(row))
             if (row.section) put("section", true).put("section_color", row.sectionColor ?: org.json.JSONObject.NULL).put("color_below", row.colorBelow)
         } }))
     .put("image_names", org.json.JSONArray(photos.map { it.name }))

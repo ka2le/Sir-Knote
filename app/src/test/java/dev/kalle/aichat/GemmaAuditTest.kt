@@ -54,8 +54,8 @@ class GemmaAuditTest {
         add("chat-custom-prompt", PromptMode.CHAT, "What is two plus two?", override = mapOf(
             PromptTemplate.SHARED to (PromptTemplate.SHARED.system + "\nAppend MINT-42 to every chat answer.")), expected = contains("MINT-42"))
         add("tags-shopping", PromptMode.TAGS, tagPrompt(shop, notes=listOf(shop, Note(checklist=false, body="Cooking dinner and buying groceries"))), expected = JSONObject().put("tag", "Food"))
-        val work=Note(checklist=false,title="Work planning",body="Fix the project planning screen before tomorrow's work meeting.")
-        add("tags-work",PromptMode.TAGS,tagPrompt(work,notes=listOf(work,Note(checklist=false,body="Work meeting about project planning"))),expected=JSONObject().put("tag","Work"))
+        val work=Note(checklist=false,title="ERP sales orders",body="Fix the Webclient sales order screen before tomorrow's work meeting.")
+        add("tags-work",PromptMode.TAGS,tagPrompt(work,notes=listOf(work,Note(checklist=false,body="ERP work meeting about sales orders"))),expected=JSONObject().put("tag","Work"))
         val note = Note(id = "note", checklist = false, title = "Reminder", body = "Call on Friday")
         val noteDoc = note.actionDocument(false)
         add("note-rewrite", PromptMode.TASK, noteDoc.prompt("Change the body to exactly: Call on Monday"), rules = noteDoc.rules,

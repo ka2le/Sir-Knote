@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NoteHistoryTest {
+    @Test fun linkedContentInvalidatesSnapshotsButKeepsMembershipUndo() {
+        val content = action("content")
+        val membership = action("tags").copy(tagId = "work-id", overview = true)
+        val history = NoteHistory(undoSteps = listOf(content, membership), redoSteps = listOf(membership, content))
+            .withoutContentChanges(setOf("note"))
+        assertEquals(listOf(membership), history.undoSteps)
+        assertEquals(listOf(membership), history.redoSteps)
+        assertTrue(history.without(setOf("note")).undoSteps.isEmpty())
+    }
     private fun action(label: String, key: String? = null) = NoteUndo(label,
         listOf(Note(id = "note", checklist = false, body = label)), setOf("note"), key)
 

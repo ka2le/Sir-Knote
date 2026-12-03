@@ -18,6 +18,9 @@ internal data class NoteHistory(
     fun without(ids: Set<String>) = copy(
         undoSteps = undoSteps.filterNot { it.afterIds.any(ids::contains) },
         redoSteps = redoSteps.filterNot { it.afterIds.any(ids::contains) })
+    fun withoutContentChanges(ids: Set<String>) = copy(
+        undoSteps = undoSteps.filterNot { it.tagId == null && it.afterIds.any(ids::contains) },
+        redoSteps = redoSteps.filterNot { it.tagId == null && it.afterIds.any(ids::contains) })
     fun forNote(id: String) = copy(undoSteps = undoSteps.filter { it.afterIds == setOf(id) },
         redoSteps = redoSteps.filter { it.afterIds == setOf(id) })
     fun mapNotes(transform: (Note) -> Note) = copy(

@@ -147,6 +147,7 @@ internal fun Note.playgroundText(): String {
         row.passage?.let { "Page ${it.pageNumber?.toString() ?: "…"} · ${"%.1f%%".format(java.util.Locale.US,it.percent)}\n“${it.quote}”\n${row.text}" } ?: row.text
     }).filter { it.isNotBlank() }.joinToString("\n\n")
     return listOf(title, if (checklist) items.filter { it.text.isNotBlank() }
-    .joinToString("\n") { if (it.section) "── ${it.text} ──" else (if (it.checked) "[x] " else "[ ] ") + it.text } else body)
+    .joinToString("\n") { if (it.section) "── ${it.text} ──" else (if (it.checked) "[x] " else "[ ] ") +
+        (if (effectiveKind() == TimestampedList.KIND) "${TimestampedList.display(it)} · " else "") + it.text } else body)
     .filter { it.isNotBlank() }.joinToString("\n\n")
 }

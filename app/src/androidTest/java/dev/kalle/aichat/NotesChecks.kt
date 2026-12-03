@@ -27,6 +27,20 @@ class NotesChecks : GemmaModelChecks() {
         if (args.getString("realGemma") == "true") { super.onStart(); return }
         val passed = mutableListOf<String>()
         try {
+            if (args.getString("contextualOnly") == "true") {
+                val root = File(targetContext.cacheDir, "contextual-${newId()}").apply { mkdirs() }
+                try { contextualNotesChecks(isolatedContext(root), args.getString("largeText") == "true") }
+                finally { root.deleteRecursively() }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: contextual creation, selected tagging and Undo, filter scope, section reveal, optional timestamp pickers and drafts.\n") })
+                return
+            }
+            if (args.getString("timestampedOnly") == "true") {
+                val root = File(targetContext.cacheDir, "timestamped-${newId()}").apply { mkdirs() }
+                try { timestampedListChecks(isolatedContext(root), args.getString("largeText") == "true") }
+                finally { root.deleteRecursively() }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: list pen and shared type picker, timestamp creation/editing, Enter focus, local chronological sorting, Undo/Redo, invalid drafts and persistence; consistent note and system-prompt pens open the existing tag editors.\n") })
+                return
+            }
             if (args.getString("noteHistoryOnly") == "true") {
                 val root = File(targetContext.cacheDir, "note-history-${newId()}").apply { mkdirs() }
                 try { noteVersionChecks(isolatedContext(root), args.getString("largeText") == "true") }
@@ -382,7 +396,7 @@ class NotesChecks : GemmaModelChecks() {
         }
         check(Note(checklist = true).listKind == "plain")
         check(theme("Edamame", "shopping") == "Fryst")
-        check(theme("Skolåda - vinterskor, barnskor, extra vinterskor", "storage") == "Skor")
+        check(theme("Skolåda - vinterskor, barnskor, amandas vinterskor", "storage") == "Skor")
         check(theme("SÄSONGSLÅDA, mössor, jackor stl 86, stl 92, stl 104", "storage") == "Vinter & säsong")
         val route = Note(checklist = false, title = "Store order", body = "Fryst, Mejeri & ägg, Frukt & grönt, Skafferi", alwaysContext = true)
         check(sortedItems(shop, "store", listOf(route)).first().text == "Edamame")
@@ -1237,15 +1251,15 @@ class NotesChecks : GemmaModelChecks() {
             NoteStore(isolated).use { store ->
                 val tags = store.load().second
                 check(tags.first().meaning.isEmpty())
-                check(tags.first().shorthand == "Projects")
+                check(tags.first().shorthand == "CRD")
                 check(tags.single { it.name == "Philosophy / Shower Thought" }.shorthand == "Phil")
                 store.write(emptyList(), listOf(tags.first().copy(name = "My board game", shorthand = "MBG", titleDraft = "Draft title")))
             }
             NoteStore(isolated).use { store ->
                 val tags = store.load().second
                 check(tags.size == starterTags.size + 1)
-                check(tags.none { it.name == "Projects" })
-                val renamed = tags.single { it.id == "Projects" }
+                check(tags.none { it.name == "CrittersRobotsDragons" })
+                val renamed = tags.single { it.id == "CrittersRobotsDragons" }
                 check(renamed.name == "My board game" && renamed.shorthand == "MBG" && renamed.titleDraft == "Draft title")
             }
             val custom = Note(checklist = true, title = "Boxes", items = listOf(CheckItem(text = "7 - shoes")),

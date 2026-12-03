@@ -104,3 +104,9 @@ Then run `./gradlew :app:assembleRelease`. Without those variables, the release 
 Built with Jetpack Compose, llama.cpp, LiteRT-LM, Chaquopy, CommonMark, OkHttp, gkeepapi, and gpsoauth. Typography: Instrument Sans and IBM Plex Mono. Third-party components retain their respective licenses; their notices are included with the source and packaged app.
 
 Sir Knote is an independent project. Optional third-party connections are not endorsements by their service providers.
+
+## Latest update — 3 December 2026
+
+Selected-tag inheritance, batch tag editing with Undo, an on-demand long-list section index, optional timestamp pickers, and larger right-aligned item/section creation icons.
+
+[Download the latest APK](https://github.com/ka2le/Sir-Knote/releases/latest/download/SirKnote.apk) · [Changes and verification](docs/RELEASE-2026-12-03.md)

@@ -30,7 +30,8 @@ internal data class KeepContent(val title: String, val body: String, val items: 
     fun applyTo(note: Note, itemIds: Map<String, String> = emptyMap()): Note {
         val existing = note.items.associateBy { itemIds[it.id] ?: it.id }
         return note.copy(title = title, body = body, checklist = items != null, items = items?.map { row ->
-        (existing[row.id] ?: CheckItem(id = row.id, section = row.section))
+        (existing[row.id] ?: CheckItem(id = row.id, section = row.section,
+            timestamp = System.currentTimeMillis().takeIf { !row.section && note.effectiveKind() == TimestampedList.KIND }))
             .copy(text = row.text, checked = row.checked && !row.section, section = row.section)
         } ?: emptyList())
     }

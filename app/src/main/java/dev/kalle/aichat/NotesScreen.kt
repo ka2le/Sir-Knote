@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -111,9 +112,23 @@ private fun Overview(state: NotesUi, controller: NotesController, hasModel: Bool
     var filters by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var menu by remember { mutableStateOf(false) }
     var pullHint by remember { mutableStateOf<String?>(null) }
+    var selecting by rememberSaveable { mutableStateOf(false) }
+    val overviewFocus = LocalFocusManager.current
+    val overviewKeyboard = LocalSoftwareKeyboardController.current
+    var selected by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    var selectionNotice by remember { mutableStateOf(false) }
+    BackHandler(enabled = selecting) { selecting = false; selected = arrayListOf() }
+    fun clearSelection() {
+        if (selected.isNotEmpty()) selectionNotice = true
+        selected = arrayListOf()
+    }
     val visible = remember(state.notes, state.catalog, query, filters, state.sort) {
         state.notes.filter { state.catalog.filter { tag -> tag.id in filters }.all { tag -> tag.name in it.tags } && it.matches(query) }
             .sortedOverview(state.sort)
+    }
+    LaunchedEffect(visible.map { it.id }) {
+        val remaining = selected.filter { id -> visible.any { it.id == id } }
+        if (remaining.size != selected.size) { selected = ArrayList(remaining); selectionNotice = true }
     }
     val canDiscover = visible.any { it.hasContent && it.allowsAutoTag(it.id in keepLinked) }
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 4.dp, top = 4.dp),
@@ -127,6 +142,10 @@ private fun Overview(state: NotesUi, controller: NotesController, hasModel: Bool
         Box {
             Tool(R.drawable.ic_more, "Notes options") { menu = true }
             Menu(menu, { menu = false }) {
+                if (!selecting) MenuAction("Select notes", enabled = state.ready && visible.isNotEmpty()) {
+                    overviewFocus.clearFocus(); overviewKeyboard?.hide()
+                    menu = false; selecting = true; selectionNotice = false
+                }
                 DropdownMenuItem(text = { Text("Summaries only", style = Type.small, color = Ink) },
                     onClick = { controller.showSummaries(!state.summariesOnly); menu = false },
                     modifier = Modifier.semantics { role = Role.Checkbox; toggleableState = ToggleableState(state.summariesOnly) },
@@ -138,10 +157,16 @@ private fun Overview(state: NotesUi, controller: NotesController, hasModel: Bool
         }
         Tool(R.drawable.ic_settings, "Settings", action = settings)
     }
-    SearchTags(query, { query = it }, state.catalog, filters, sort = state.sort, sortBy = controller::sortOverview,
+    SearchTags(query, { query = it; clearSelection() }, state.catalog, filters, sort = state.sort, sortBy = controller::sortOverview,
         notes = state.notes, discover = if (!canDiscover) null else if (hasModel) ({ controller.discoverTags(visible.map { it.id }) }) else settings,
         discoveryLabel = if (!hasModel) "Choose a model to find new tags" else if (state.discovering.isNotEmpty()) "Find new tags · ${state.discovering.size} pending" else "Find new tags in shown notes") {
-        filters = ArrayList(it)
+        filters = ArrayList(it); clearSelection()
+    }
+    if (selecting) {
+        val scope = selected.toSet().intersect(visible.map { it.id }.toSet())
+        SelectionTags(state.catalog, state.notes.filter { it.id in scope }, selectionNotice,
+            apply = { id, add -> controller.tagSelected(scope, id, add); selectionNotice = false },
+            done = { selecting = false; selected = arrayListOf() })
     }
     Hairline()
     Box(Modifier.fillMaxSize().notesPullSync(state.ready && keepLinked.isNotEmpty() && resync != null && !keepBusy,
@@ -153,20 +178,25 @@ private fun Overview(state: NotesUi, controller: NotesController, hasModel: Bool
             Spacer(Modifier.height(16.dp))
             Text(if (state.notes.isEmpty()) "Nothing written yet" else "Nothing matches",
                 style = Type.small, color = Faint)
-        } else OverviewGrid(visible, state, hasModel, controller, keepLinked, query, keepEntries, openKeep)
-        CreateKeys(state.ready, Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 20.dp), controller)
+        } else OverviewGrid(visible, state, hasModel, controller, keepLinked, query, keepEntries, openKeep,
+            selecting, selected.toSet()) { id ->
+                overviewFocus.clearFocus(); overviewKeyboard?.hide()
+                selected = ArrayList(if (id in selected) selected - id else selected + id); selectionNotice = false
+            }
+        if (!selecting) CreateKeys(state.ready, Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 20.dp), controller, filters.toSet())
     }
 }
 
 @Composable
 private fun OverviewGrid(visible: List<Note>, state: NotesUi, hasModel: Boolean, controller: NotesController,
-                         keepLinked: Set<String>, query: String, keepEntries: Map<String, KeepEntryActivity>, openKeep: ((String) -> Unit)?) {
+                         keepLinked: Set<String>, query: String, keepEntries: Map<String, KeepEntryActivity>, openKeep: ((String) -> Unit)?,
+                         selecting: Boolean, selected: Set<String>, select: (String) -> Unit) {
     val grid = rememberLazyGridState()
     val drag = remember { OverviewDrag() }
     var menuId by remember { mutableStateOf<String?>(null) }
     val pinned = visible.filter { it.pinned }
     val others = visible.filterNot { it.pinned }
-    Box(Modifier.fillMaxSize().overviewDrag(grid, visible, drag, { menuId = it }, controller::reorderOverview)) {
+    Box(Modifier.fillMaxSize().then(if (selecting) Modifier else Modifier.overviewDrag(grid, visible, drag, { menuId = it }, controller::reorderOverview))) {
         LazyVerticalGrid(columns = GridCells.Fixed(2), state = grid, userScrollEnabled = drag.source == null,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 104.dp),
@@ -184,7 +214,8 @@ private fun OverviewGrid(visible: List<Note>, state: NotesUi, hasModel: Boolean,
                         NoteEntry(entry, state, hasModel, controller, entry.id in keepLinked, ruled = index >= 2, query = query,
                             keepEntry = keepEntries[entry.id], openKeep = openKeep?.let { { it(entry.id) } },
                             menu = menuId == entry.id, holding = drag.holding,
-                            showMenu = { menuId = entry.id }, dismissMenu = { menuId = null })
+                            showMenu = { menuId = entry.id }, dismissMenu = { menuId = null },
+                            selecting = selecting, selected = entry.id in selected, select = { select(entry.id) })
                     }
                 }
             }
@@ -211,11 +242,42 @@ private fun OverviewGrid(visible: List<Note>, state: NotesUi, hasModel: Boolean,
 
 // One mint block, two keys: write a note or start a list.
 @Composable
-private fun CreateKeys(enabled: Boolean, modifier: Modifier, controller: NotesController) {
+private fun SelectionTags(catalog: List<NoteTag>, notes: List<Note>, cleared: Boolean,
+                          apply: (String, Boolean) -> Unit, done: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("${notes.size} selected", Modifier.weight(1f), style = Type.small, color = Ink)
+            Box {
+                TextButton(onClick = { menu = true }, enabled = notes.isNotEmpty()) { Text("Tags", color = if (notes.isEmpty()) Faint else Mint) }
+                Menu(menu, { menu = false; query = "" }) {
+                    PlainField(query, { query = it }, "Find tag", Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp))
+                    catalog.filter { it.name.contains(query, true) }.forEach { tag ->
+                        val count = notes.count { tag.name in it.tags }
+                        Row(Modifier.widthIn(max = 300.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text(tag.name, Modifier.weight(1f), style = Type.small, color = Color(tag.color))
+                            if (count < notes.size) TextButton(onClick = { apply(tag.id, true); menu = false },
+                                modifier = Modifier.semantics { contentDescription = "Add ${tag.name} to ${notes.size} selected notes" }) { Text("Add", color = Mint) }
+                            if (count > 0) TextButton(onClick = { apply(tag.id, false); menu = false },
+                                modifier = Modifier.semantics { contentDescription = "Remove ${tag.name} from ${notes.size} selected notes" }) { Text("Remove", color = Ink) }
+                        }
+                    }
+                    if (catalog.none { it.name.contains(query, true) }) Text("No matching tags", Modifier.padding(12.dp), style = Type.small, color = Muted)
+                }
+            }
+            TextButton(onClick = done) { Text("Done", color = Mint) }
+        }
+        if (cleared) Text("Selection updated for the changed view", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = Type.small, color = Muted)
+    }
+}
+
+@Composable
+private fun CreateKeys(enabled: Boolean, modifier: Modifier, controller: NotesController, tagIds: Set<String>) {
     CreationKeys(enabled, modifier) {
-        CreationKey(R.drawable.ic_note, "New note", enabled) { controller.create(false) }
+        CreationKey(R.drawable.ic_note, "New note", enabled) { controller.create(false, tagIds) }
         Box(Modifier.width(.8.dp).height(30.dp).background(Night.copy(alpha = .3f)))
-        CreationKey(R.drawable.ic_list, "New list", enabled) { controller.create(true) }
+        CreationKey(R.drawable.ic_list, "New list", enabled) { controller.create(true, tagIds) }
     }
 }
 
@@ -223,35 +285,40 @@ private fun CreateKeys(enabled: Boolean, modifier: Modifier, controller: NotesCo
 @Composable
 private fun NoteEntry(note: Note, state: NotesUi, hasModel: Boolean, controller: NotesController, keepLinked: Boolean, ruled: Boolean,
                       query: String, keepEntry: KeepEntryActivity?, openKeep: (() -> Unit)?,
-                      menu: Boolean, holding: Boolean, showMenu: () -> Unit, dismissMenu: () -> Unit) {
+                      menu: Boolean, holding: Boolean, showMenu: () -> Unit, dismissMenu: () -> Unit,
+                      selecting: Boolean, selected: Boolean, select: () -> Unit) {
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
     Box {
     key(note.pinned) {
     NoteOverviewEntry(note, tile = true, ruled = ruled, summaryOnly = state.summariesOnly, modifier = Modifier.semantics {
-        onLongClick("Note options") { showMenu(); true }
+        if (!selecting) onLongClick("Note options") { showMenu(); true }
         val group = state.notes.sortedOverview(state.sort).filter { it.pinned == note.pinned }
         val index = group.indexOfFirst { it.id == note.id }
-        customActions = listOfNotNull(
+        customActions = if (selecting) emptyList() else listOfNotNull(
             group.getOrNull(index - 1)?.let { before -> CustomAccessibilityAction("Move earlier") {
                 controller.reorderOverview(note.id, OverviewDrop(before.id, false, note.pinned)); true } },
             group.getOrNull(index + 1)?.let { after -> CustomAccessibilityAction("Move later") {
                 controller.reorderOverview(note.id, OverviewDrop(after.id, true, note.pinned)); true } })
-    }.clickable(onClickLabel = "Open note") {
+    }.then(if (selecting) Modifier.border(if (selected) 1.dp else 0.dp,
+        if (selected) Mint else Color.Transparent, Corner).toggleable(selected, role = Role.Checkbox) { select() }
+        else Modifier.clickable(onClickLabel = "Open note") {
             focus.clearFocus(); keyboard?.hide(); controller.open(note.id, query)
-        },
+        }),
         indicators = {
             if (!state.summariesOnly) {
+                if (selecting) Tick(selected, "Select ${note.heading}", null, Modifier.size(24.dp))
                 if (note.alwaysContext) Glyph(R.drawable.ic_context, Modifier.padding(start = 10.dp, top = 4.dp).size(13.dp), Mint)
                 if (note.pinned) Glyph(R.drawable.ic_pin, Modifier.padding(start = 10.dp, top = 4.dp).size(13.dp), Mint)
-                if (keepLinked) KeepIndicator(keepEntry, Modifier.padding(start = 10.dp, top = 4.dp).size(13.dp), openKeep)
+                if (keepLinked) KeepIndicator(keepEntry, Modifier.padding(start = 10.dp, top = 4.dp).size(13.dp), openKeep?.takeUnless { selecting })
             }
         }, photos = {
             if (!state.summariesOnly && note.photos.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 note.photos.take(2).forEach { PhotoImage(controller.image(it), it.name, Modifier.size(46.dp).clip(RoundedCornerShape(2.dp)), 112) }
             }
         }) {
+        if (selecting && state.summariesOnly) Tick(selected, "Select ${note.heading}", null, Modifier.size(24.dp))
         FlowRow(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val filled = note.items.filter { !it.section && it.text.isNotBlank() }
@@ -268,7 +335,7 @@ private fun NoteEntry(note: Note, state: NotesUi, hasModel: Boolean, controller:
         }
     }
     }
-    DropdownMenu(menu, dismissMenu, shape = Corner, containerColor = Panel, tonalElevation = 0.dp,
+    DropdownMenu(menu && !selecting, dismissMenu, shape = Corner, containerColor = Panel, tonalElevation = 0.dp,
         shadowElevation = 14.dp, border = BorderStroke(.6.dp, Line), properties = PopupProperties(focusable = !holding)) {
         MenuAction(if (note.pinned) "Unpin" else "Pin") {
             dismissMenu(); controller.metadata(note.id) { it.copy(pinned = !it.pinned) }

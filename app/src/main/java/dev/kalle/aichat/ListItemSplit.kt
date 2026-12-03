@@ -12,7 +12,8 @@ internal fun Note.splitItem(id: String, start: Int, end: Int): ListItemSplit? {
         val last = items.filterNot { it.section }.mapNotNull { storageBox(it.text)?.label?.takeWhile(Char::isDigit)?.toLongOrNull() }.maxOrNull() ?: 0L
         "${last + 1} - "
     } else ""
-    val added = CheckItem(text = prefix + source.text.substring(right), checked = source.checked)
+    val added = CheckItem(text = prefix + source.text.substring(right), checked = source.checked,
+        timestamp = System.currentTimeMillis().takeIf { effectiveKind() == TimestampedList.KIND })
     return ListItemSplit(items.toMutableList().apply {
         this[index] = source.copy(text = source.text.substring(0, left))
         add(index + 1, added)
