@@ -13,8 +13,11 @@ internal data class ModelDownload(
     val url get() = "$page/resolve/$revision/$filename?download=true"
 }
 
-// Pinned Hugging Face revisions, sizes and LFS SHA-256 metadata checked 2026-11-21.
+// Pinned Hugging Face revisions, sizes and LFS SHA-256 metadata checked 2026-11-21; MiniCPM5 checked 2026-12-03.
 internal val modelCatalog = listOf(
+    ModelDownload("minicpm5-15b-q4-kl", "MiniCPM5 15B A2.5B · Q4_K_L", "10.59 GB · GGUF · 2.5B active parameters",
+        "bartowski/MiniCPM5-15B-A2.5B-GGUF", "8af4eab0f09d09d81cfcaaa5b6e6b85be3ee128a",
+        "MiniCPM5-15B-A2.5B-Q4_K_L.gguf", 10591204640L, "20d9bdedc560f40a9c9b2489660d289850e82d132604dfa2ad787f050348f913"),
     ModelDownload("e2b-lite", "Gemma 4 E2B · LiteRT", "2.59 GB · CPU / GPU · bundled MTP",
         "litert-community/gemma-4-E2B-it-litert-lm", "2e12bfd869b2962984f97a1f2a26807316d534cc",
         "gemma-4-E2B-it.litertlm", 2588147712L, "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c"),
