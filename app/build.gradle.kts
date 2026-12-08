@@ -13,8 +13,8 @@ android {
         applicationId = "dev.kalle.aichat"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "0.3"
+        versionCode = 4
+        versionName = "0.4.0"
         testInstrumentationRunner = "dev.kalle.aichat.NotesChecks"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
@@ -30,6 +30,7 @@ android {
             version = "3.31.6"
         }
     }
+    signingConfigs.getByName("debug") { storeFile = rootProject.file(".signing/aichat.keystore") }
     // A normal checkout uses Android's local debug key. Release keys stay outside Git.
     val releaseStore = providers.environmentVariable("SIRKNOTE_KEYSTORE").orNull
     if (releaseStore != null) {
@@ -41,6 +42,7 @@ android {
         }
         buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("release") }
     }
+    buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("debug"); isDebuggable = false }
     buildFeatures { compose = true }
     sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("gemma4-audit"))
     compileOptions {

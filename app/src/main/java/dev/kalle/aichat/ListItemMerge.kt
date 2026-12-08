@@ -1,6 +1,6 @@
 package dev.kalle.aichat
 
-internal data class ListItemMerge(val items: List<CheckItem>, val target: String, val cursor: Int)
+internal data class ListItemMerge(val items: List<CheckItem>, val target: String, val cursor: Int, val files: List<NoteFile> = emptyList())
 
 // Use the editor's displayed order: checked rows live in their own group, and
 // section headings remain boundaries rather than being turned into item text.
@@ -14,5 +14,7 @@ internal fun Note.mergeItemUp(id: String): ListItemMerge? {
             previous.id -> it.copy(text = it.text + source.text)
             else -> it
         }
-    }, previous.id, previous.text.length)
+    }, previous.id, previous.text.length, files.map { file ->
+        if (file.field == "item:${source.id}") file.copy(field = "item:${previous.id}", offset = previous.text.length + file.offset) else file
+    })
 }

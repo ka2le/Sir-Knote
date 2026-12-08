@@ -59,7 +59,7 @@ internal class NotesController(private val context: Context, private val scope: 
             ui.first { it.ready }
             reading.state.collect { linked ->
                 mutable.update { state ->
-                    val ids=linked.map { it.id }.toSet() + state.notes.filter { it.listKind == BookNotesWire.KIND }.map { it.id }
+                    val ids=linked.map { it.id }.toSet() + state.notes.filter { isSourceNoteKind(it.listKind) }.map { it.id }
                     val changed=state.notes.filter { it.id in ids } != linked
                     state.copy(notes=state.notes.filterNot { it.id in ids } + linked,
                         editor=state.editor?.takeUnless { it in ids && linked.none { n -> n.id == it } },
@@ -117,7 +117,7 @@ internal class NotesController(private val context: Context, private val scope: 
         val grouped = request.copy(change = request.change?.let { if (it.id == mutable.value.editor) it.copy(session = versionSession) else it },
             related = request.related.map { if (it.id == mutable.value.editor) it.copy(session = versionSession) else it })
         val changes = listOfNotNull(grouped.change) + grouped.related
-        val linked = changes.filter { it.id == BooksWire.NOTE_ID || it.note?.listKind == BookNotesWire.KIND || find(it.id)?.listKind == BookNotesWire.KIND }
+        val linked = changes.filter { it.id == BooksWire.NOTE_ID || it.note?.listKind?.let(::isSourceNoteKind) == true || find(it.id)?.listKind?.let(::isSourceNoteKind) == true }
         val committed = linked.associate { change ->
             val actual = if(change.id == BooksWire.NOTE_ID) books.edit(find(change.id), change.note, change.session) else reading.edit(find(change.id), change.note, change.session)
             mutable.update { state -> state.copy(notes = state.notes.filterNot { it.id == change.id } + listOfNotNull(actual)) }
@@ -309,9 +309,10 @@ internal class NotesController(private val context: Context, private val scope: 
         mutable.update { state -> state.copy(notes = state.notes.mapNotNull { if (it.id == note.id) actual else it },
             failed = state.failed - note.id) }
     }
-    fun edit(id: String, editKey: String? = null, transform: (Note) -> Note) {
+    fun edit(id: String, editKey: String? = null, placeFiles: Boolean = false, transform: (Note) -> Note) {
         val old = find(id) ?: return
-        val next = transform(old).withUniqueItemIds()
+        val transformed = transform(old)
+        val next = (if (placeFiles) transformed else transformed.rebaseFiles(old)).withUniqueItemIds()
         if (next == old) return
         val undo = NoteUndo("Note edited", listOf(old), setOf(id), editKey)
         if (forcedTag == id) forcedTag = null
@@ -334,12 +335,12 @@ internal class NotesController(private val context: Context, private val scope: 
     }
     fun mergeItemUp(id: String, itemId: String): ListItemMerge? {
         val merged = find(id)?.mergeItemUp(itemId) ?: return null
-        undoable(id, "Items merged") { it.copy(items = merged.items) }
+        undoable(id, "Items merged", placeFiles = true) { it.copy(items = merged.items, files = merged.files) }
         return merged
     }
     fun splitItem(id: String, itemId: String, start: Int, end: Int): ListItemSplit? {
         val split = find(id)?.splitItem(itemId, start, end) ?: return null
-        undoable(id, "Item split") { it.copy(items = split.items) }
+        undoable(id, "Item split", placeFiles = true) { it.copy(items = split.items, files = split.files) }
         return split
     }
     fun addItem(id: String, after: String? = null, section: Boolean = false): String? {
@@ -433,9 +434,9 @@ internal class NotesController(private val context: Context, private val scope: 
             history = it.history.record(NoteUndo("Notes reordered", before, ids, overview = true, sort = it.sort))) }
         sortOverview(NoteSort.MANUAL)
     }
-    fun undoable(id: String, label: String, transform: (Note) -> Note) {
+    fun undoable(id: String, label: String, placeFiles: Boolean = false, transform: (Note) -> Note) {
         val before = find(id) ?: return
-        edit(id, transform = transform)
+        edit(id, placeFiles = placeFiles, transform = transform)
         if (before != find(id)) mutable.update { it.copy(history = it.history.replaceLatest(NoteUndo(label, listOf(before), setOf(id)))) }
     }
     fun renameShown(titles: Map<String, String>) {
@@ -564,6 +565,38 @@ internal class NotesController(private val context: Context, private val scope: 
                 withContext(NonCancellable + Dispatchers.IO) { imported.forEach { store.image(it).delete() } }
                 mutable.update { it.copy(importing = it.importing - id) }
                 schedule()
+            }
+        }
+    }
+    fun noteFile(file: NoteFile) = NoteFileStore(context).file(file)
+    fun attachFiles(id: String, uris: List<Uri>, insertion: FileInsertion?) {
+        val note = find(id) ?: return
+        if (uris.isEmpty() || id in mutable.value.importing) return
+        val target = insertion?.takeIf { note.fieldText(it.field) != null } ?: FileInsertion("body", note.body.length)
+        mutable.update { it.copy(importing = it.importing + id) }
+        scope.launch {
+            val store = NoteFileStore(context)
+            val imported = mutableListOf<NoteFile>()
+            try {
+                withContext(Dispatchers.IO) { uris.forEach { ensureActive(); imported += store.import(it, target) } }
+                if (find(id) != null) {
+                    undoable(id, "Files attached") { current ->
+                        if (insertion == null && current.checklist && !isSourceNoteKind(current.listKind)) {
+                            val row = CheckItem(timestamp = System.currentTimeMillis().takeIf { current.listKind == TimestampedList.KIND })
+                            current.copy(items = current.items + row, files = current.files + imported.map { it.copy(field = "item:${row.id}", offset = 0) })
+                        } else {
+                            val text = current.fieldText(target.field)
+                            require(text != null) { "The attachment's list item was removed. Select an item and attach again." }
+                            current.copy(files = current.files + imported.map { it.copy(offset = target.start.coerceIn(0, text.length)) })
+                        }
+                    }
+                    imported.clear()
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { report("Could not attach file: ${e.localizedMessage}") }
+            finally {
+                withContext(NonCancellable + Dispatchers.IO) { imported.forEach(store::remove) }
+                mutable.update { it.copy(importing = it.importing - id) }
             }
         }
     }

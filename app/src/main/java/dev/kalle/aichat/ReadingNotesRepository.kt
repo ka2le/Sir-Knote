@@ -16,7 +16,7 @@ internal class ReadingNotesRepository private constructor(private val context: C
     private val mutable = MutableStateFlow(load())
     val state = mutable.asStateFlow()
     private fun load() = store.readableDatabase.rawQuery("SELECT id,data FROM note", null).use { c ->
-        buildList { while(c.moveToNext()) { val n = decodeNote(c.getString(0),c.getString(1)); if(n.listKind == BookNotesWire.KIND) add(n) } }
+        buildList { while(c.moveToNext()) { val n = decodeNote(c.getString(0),c.getString(1)); if(isSourceNoteKind(n.listKind)) add(n) } }
     }
     private fun read(db: SQLiteDatabase, id: String): Note? = db.rawQuery("SELECT data FROM note WHERE id=?", arrayOf(id)).use {
         if (it.moveToFirst()) decodeNote(id,it.getString(0)) else null
@@ -34,10 +34,15 @@ internal class ReadingNotesRepository private constructor(private val context: C
         val result=try {
             db.execSQL("CREATE TABLE IF NOT EXISTS reading_link(book TEXT PRIMARY KEY,note TEXT NOT NULL UNIQUE)")
             db.execSQL("CREATE TABLE IF NOT EXISTS reading_receipt(id TEXT PRIMARY KEY)")
+            db.execSQL("CREATE TABLE IF NOT EXISTS podcast_row_files(podcast TEXT NOT NULL,comment TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(podcast,comment))")
             block(db).also { db.setTransactionSuccessful() }
         } finally { db.endTransaction() }
         val next=load()
-        if(mutable.value != next) { mutable.value=next; context.contentResolver.notifyChange(Uri.parse(BookNotesWire.URI),null,0) }
+        if(mutable.value != next) {
+            mutable.value=next
+            context.contentResolver.notifyChange(Uri.parse(BookNotesWire.URI),null,0)
+            context.contentResolver.notifyChange(Uri.parse(PodcastNotesWire.URI),null,0)
+        }
         result
     }
     private fun ensure(db: SQLiteDatabase, book: String, title: String): Note {
@@ -81,12 +86,102 @@ internal class ReadingNotesRepository private constructor(private val context: C
             val seen=db.rawQuery("SELECT 1 FROM reading_receipt WHERE id=?",arrayOf(token)).use { it.moveToFirst() }
             if(!seen) {
                 val rows=BookNotesWire.merge(note.entries(),BookNotesWire.decode(input.getString("before","[]")),BookNotesWire.decode(input.getString("after","[]")))
-                note=note.withEntries(rows).copy(revision=note.revision+1,updated=System.currentTimeMillis())
+                note=note.withEntries(rows).rebaseFiles(note).copy(revision=note.revision+1,updated=System.currentTimeMillis())
                 save(db,note); db.execSQL("INSERT INTO reading_receipt(id) VALUES(?)",arrayOf(token))
             }
         }
         require(method in setOf("notesRead","notesApply","notesLink","notesEnsure")) { "Unknown reading note operation" }
         Bundle().apply { putInt("version",1); putString("note",note.id); putString("title",note.heading); putString("items",BookNotesWire.encode(note.entries())) }
+    }
+    fun podcastCall(method: String, input: Bundle): Bundle = transaction { db ->
+        require(method in setOf("notesRead", "notesApply", "notesEnsure", "notesClipStatus", "notesClipCommit")) { "Unknown podcast note operation" }
+        val podcast = requireNotNull(input.getString("podcast"))
+        require(podcast.isNotBlank() && podcast.length <= 256)
+        val title = input.getString("title", "Podcast notes").take(10_000)
+        // A separate namespace keeps podcast and book identities independent.
+        val key = "podcast:$podcast"
+        val id = mapping(db, key) ?: "buds-podcast-$podcast"
+        var note = read(db, id)
+        if (method == "notesClipStatus" || method == "notesClipCommit") {
+            val comment = requireNotNull(input.getString("comment"))
+            require(comment.isNotBlank() && comment.length <= 256)
+            val token = "$key:clip:$comment"
+            val seen = db.rawQuery("SELECT 1 FROM reading_receipt WHERE id=?", arrayOf(token)).use { it.moveToFirst() }
+            val row = note?.items?.find { it.id == comment && it.podcastPosition != null }
+            if (method == "notesClipCommit" && !seen) {
+                require(note != null && note.podcastId == podcast && row != null) { "This podcast note was removed" }
+                val files = NoteFileStore(context)
+                val source = files.incoming(podcast, comment)
+                require(source.isFile && source.length() in 1..NoteFileStore.MAX_BYTES) { "The podcast audio clip is incomplete" }
+                val extractor = android.media.MediaExtractor()
+                try {
+                    extractor.setDataSource(source.absolutePath)
+                    require((0 until extractor.trackCount).any { extractor.getTrackFormat(it).getString(android.media.MediaFormat.KEY_MIME)?.startsWith("audio/") == true }) { "The podcast clip has no audio" }
+                } finally { extractor.release() }
+                val file = source.inputStream().use { files.import(it, input.getString("filename", "podcast-clip.m4a"), "audio/mp4",
+                    FileInsertion("item:$comment", row.text.length), java.util.UUID.nameUUIDFromBytes(token.toByteArray()).toString()) }
+                note = rememberPodcastFiles(db, note, note.copy(files = note.files.filterNot { it.id == file.id } + file, revision = note.revision + 1, updated = System.currentTimeMillis()))
+                save(db, note)
+                db.execSQL("INSERT INTO reading_receipt(id) VALUES(?)", arrayOf(token))
+                source.delete()
+            }
+            return@transaction Bundle().apply {
+                putInt("version", 1); putBoolean("done", seen || method == "notesClipCommit"); putBoolean("exists", row != null)
+            }
+        }
+        if (note == null && method == "notesRead") return@transaction Bundle().apply {
+            putInt("version", 1); putString("items", "[]")
+        }
+        if (note == null) {
+            note = Note(id = id, checklist = true, title = title, listKind = PodcastNotesWire.KIND, podcastId = podcast)
+            save(db, note)
+            db.execSQL("INSERT OR REPLACE INTO reading_link(book,note) VALUES(?,?)", arrayOf(key, id))
+        }
+        require(note.listKind == PodcastNotesWire.KIND && note.podcastId == podcast) { "Podcast list identity changed" }
+        if (method == "notesApply") {
+            val receipt = requireNotNull(input.getString("token"))
+            require(receipt.isNotBlank() && receipt.length <= 256)
+            val token = "$key:$receipt"
+            val seen = db.rawQuery("SELECT 1 FROM reading_receipt WHERE id=?", arrayOf(token)).use { it.moveToFirst() }
+            if (!seen) {
+                val rows = PodcastNotesWire.merge(note.podcastEntries(), PodcastNotesWire.decode(input.getString("before", "[]")),
+                    PodcastNotesWire.decode(input.getString("after", "[]")))
+                note = rememberPodcastFiles(db, note, note.withPodcastEntries(rows).rebaseFiles(note).copy(revision = note.revision + 1, updated = System.currentTimeMillis()))
+                save(db, note)
+                db.execSQL("INSERT INTO reading_receipt(id) VALUES(?)", arrayOf(token))
+            }
+        }
+        Bundle().apply {
+            putInt("version", 1); putString("note", note.id); putString("title", note.heading)
+            putString("items", PodcastNotesWire.encode(note.podcastEntries()))
+        }
+    }
+    fun requirePodcastComment(podcast: String, comment: String) = transaction { db ->
+        require(podcast.isNotBlank() && podcast.length <= 256 && comment.isNotBlank() && comment.length <= 256)
+        val note = mapping(db, "podcast:$podcast")?.let { read(db, it) }
+        require(note?.podcastId == podcast && note.items.any { it.id == comment && it.podcastPosition != null }) { "This podcast note was removed" }
+    }
+    private fun rememberPodcastFiles(db: SQLiteDatabase, before: Note, after: Note): Note {
+        val podcast = after.podcastId ?: return after
+        if (after.listKind != PodcastNotesWire.KIND) return after
+        val oldIds = before.items.map { it.id }.toSet()
+        val ids = after.items.map { it.id }.toSet()
+        // A row's explicit deletion retains its complete object for Undo. Removing a file
+        // while the row remains replaces this archive, so a later row Undo cannot revive it.
+        before.items.forEach { row ->
+            val files = (if (row.id in ids) after else before).files.filter { it.field == "item:${row.id}" }
+            val previousFiles = before.files.filter { it.field == "item:${row.id}" }
+            if (files.isEmpty() && previousFiles.isEmpty() || row.id in ids && files == previousFiles) return@forEach
+            db.execSQL("INSERT OR REPLACE INTO podcast_row_files(podcast,comment,data) VALUES(?,?,?)",
+                arrayOf(podcast, row.id, JSONArray(files.map { it.json() }).toString()))
+        }
+        val restored = after.items.filter { it.id !in oldIds }.flatMap { row ->
+            db.rawQuery("SELECT data FROM podcast_row_files WHERE podcast=? AND comment=?", arrayOf(podcast,row.id)).use { cursor ->
+                if (!cursor.moveToFirst()) emptyList() else noteFiles(JSONArray(cursor.getString(0)))
+                    .filter { NoteFileStore(context).file(it).isFile }.map { it.copy(field = "item:${row.id}", offset = it.offset.coerceIn(0,row.text.length)) }
+            }
+        }
+        return after.copy(files = after.files + restored.filter { file -> after.files.none { it.id == file.id } })
     }
     fun edit(before: Note?, desired: Note?, session: String = newId()): Note? = transaction { db ->
         val id=desired?.id ?: requireNotNull(before).id
@@ -97,11 +192,14 @@ internal class ReadingNotesRepository private constructor(private val context: C
         if(desired == null) { db.delete("note","id=?",arrayOf(id)); return@transaction null }
         if(current == null && before != null) return@transaction null
         val base=current ?: desired
-        val merged=desired.copy(readingBookId=base.readingBookId,listKind=BookNotesWire.KIND,checklist=true,
-            items=base.withEntries(BookNotesWire.merge(base.entries(),before?.entries().orEmpty(),desired.entries())).items,
+        val merged=desired.copy(readingBookId=base.readingBookId,podcastId=base.podcastId,listKind=base.listKind,checklist=true,
+            items=if(base.listKind == PodcastNotesWire.KIND)
+                base.withPodcastEntries(PodcastNotesWire.merge(base.podcastEntries(),before?.podcastEntries().orEmpty(),desired.podcastEntries())).items
+                else base.withEntries(BookNotesWire.merge(base.entries(),before?.entries().orEmpty(),desired.entries())).items,
             pinned=if(before?.pinned != desired.pinned) desired.pinned else base.pinned,
             color=if(before?.color != desired.color) desired.color else base.color,
             photos=if(before?.photos != desired.photos) desired.photos else base.photos,
+            files=mergeNoteFiles(base.files,before?.files.orEmpty(),desired.files),
             alwaysContext=if(before?.alwaysContext != desired.alwaysContext) desired.alwaysContext else base.alwaysContext,
             cardView=if(before?.cardView != desired.cardView) desired.cardView else base.cardView,
             overviewOrder=if(before?.overviewOrder != desired.overviewOrder) desired.overviewOrder else base.overviewOrder,
@@ -109,7 +207,14 @@ internal class ReadingNotesRepository private constructor(private val context: C
             title=if(before?.title != desired.title) desired.title else base.title,
             tags=(base.tags - (before?.tags.orEmpty() - desired.tags)) + (desired.tags - before?.tags.orEmpty()),
             revision=base.revision+1,updated=System.currentTimeMillis())
-        save(db,merged,session); merged
+        val known = (before?.files.orEmpty() + desired.files).map { it.id }.toSet()
+        val rebased = merged.copy(files = merged.files.mapNotNull { file ->
+            val text = merged.fieldText(file.field) ?: return@mapNotNull null
+            if (file.id in known) file.copy(offset = file.offset.coerceIn(0, text.length))
+            else file.copy(offset = rebaseFileOffset(file.offset, base.fieldText(file.field).orEmpty(), text))
+        })
+        val complete = rememberPodcastFiles(db,base,rebased)
+        save(db,complete,session); complete
     }
     companion object {
         private val instances=mutableMapOf<String,ReadingNotesRepository>()

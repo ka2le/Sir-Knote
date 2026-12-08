@@ -9,7 +9,7 @@ internal fun followUpTarget(ui: ChatUi, visible: Boolean, tab: WorkspaceTab, pag
     val chat = ui.current ?: return null
     val model = ui.model ?: return null
     val last = ui.turns.lastOrNull() ?: return null
-    if (!visible || tab != WorkspaceTab.CHAT || page != null || ui.busy || ui.draft.isNotEmpty() ||
+    if (!visible || tab != WorkspaceTab.CHAT || page != null || ui.busy || ui.draft.isNotEmpty() || ui.attachments.isNotEmpty() ||
         last.state !in setOf("complete", "limit") || last.answer.isBlank() || dismissed == ui.turns) return null
     return FollowUpTarget(chat, ui.turns, model, system)
 }

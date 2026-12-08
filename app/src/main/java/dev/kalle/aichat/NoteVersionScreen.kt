@@ -65,6 +65,7 @@ private fun VersionTextLine(line: VersionLine, notes: List<Note>, showMarker: Bo
         line.field == VersionField.KIND && line.text == "List · storage" -> "Storage list"
         line.field == VersionField.KIND && line.text == "List · ${BooksWire.KIND}" -> "Books"
         line.field == VersionField.KIND && line.text == "List · ${BookNotesWire.KIND}" -> "Book notes"
+        line.field == VersionField.KIND && line.text == "List · ${PodcastNotesWire.KIND}" -> "Podcast notes"
         line.field == VersionField.FLAGS -> line.text.replace("true", "Yes").replace("false", "No").replace("AI context", "Always in AI context")
         else -> line.text
     }

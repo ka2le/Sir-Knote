@@ -122,8 +122,9 @@ private fun Overview(state: NotesUi, controller: NotesController, hasModel: Bool
         if (selected.isNotEmpty()) selectionNotice = true
         selected = arrayListOf()
     }
-    val visible = remember(state.notes, state.catalog, query, filters, state.sort) {
-        state.notes.filter { state.catalog.filter { tag -> tag.id in filters }.all { tag -> tag.name in it.tags } && it.matches(query) }
+    val filterCatalog = remember(state.catalog) { state.catalog.withListTypeTags() }
+    val visible = remember(state.notes, filterCatalog, query, filters, state.sort) {
+        state.notes.filter { it.matchesTagFilters(filterCatalog, filters) && it.matches(query) }
             .sortedOverview(state.sort)
     }
     LaunchedEffect(visible.map { it.id }) {
@@ -157,7 +158,7 @@ private fun Overview(state: NotesUi, controller: NotesController, hasModel: Bool
         }
         Tool(R.drawable.ic_settings, "Settings", action = settings)
     }
-    SearchTags(query, { query = it; clearSelection() }, state.catalog, filters, sort = state.sort, sortBy = controller::sortOverview,
+    SearchTags(query, { query = it; clearSelection() }, filterCatalog, filters, sort = state.sort, sortBy = controller::sortOverview,
         notes = state.notes, discover = if (!canDiscover) null else if (hasModel) ({ controller.discoverTags(visible.map { it.id }) }) else settings,
         discoveryLabel = if (!hasModel) "Choose a model to find new tags" else if (state.discovering.isNotEmpty()) "Find new tags · ${state.discovering.size} pending" else "Find new tags in shown notes") {
         filters = ArrayList(it); clearSelection()
@@ -276,7 +277,7 @@ private fun SelectionTags(catalog: List<NoteTag>, notes: List<Note>, cleared: Bo
 private fun CreateKeys(enabled: Boolean, modifier: Modifier, controller: NotesController, tagIds: Set<String>) {
     CreationKeys(enabled, modifier) {
         CreationKey(R.drawable.ic_note, "New note", enabled) { controller.create(false, tagIds) }
-        Box(Modifier.width(.8.dp).height(30.dp).background(Night.copy(alpha = .3f)))
+        Box(Modifier.width(.8.dp).height(30.dp).background(Line))
         CreationKey(R.drawable.ic_list, "New list", enabled) { controller.create(true, tagIds) }
     }
 }
@@ -321,10 +322,10 @@ private fun NoteEntry(note: Note, state: NotesUi, hasModel: Boolean, controller:
         if (selecting && state.summariesOnly) Tick(selected, "Select ${note.heading}", null, Modifier.size(24.dp))
         FlowRow(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            val filled = note.items.filter { !it.section && it.text.isNotBlank() }
-            val stamp = shortDate(note.updated) + if (note.checklist && note.listKind != BookNotesWire.KIND && filled.isNotEmpty()) "  ·  ${filled.count { it.checked }}/${filled.size}" else ""
+            val filled = note.items.filter { !it.section && (it.text.isNotBlank() || note.files.any { f -> f.field == "item:${it.id}" }) }
+            val stamp = shortDate(note.updated) + if (note.checklist && !isSourceNoteKind(note.listKind) && filled.isNotEmpty()) "  ·  ${filled.count { it.checked }}/${filled.size}" else ""
             if (!state.summariesOnly) Text(stamp.uppercase(), style = Type.meta, color = Faint, maxLines = 1)
-            state.catalog.filter { it.name in note.tags }.forEach { TagInline(it.label, Color(it.color)) }
+            note.displayTags(state.catalog).forEach { TagInline(it.label, Color(it.color)) }
             val failure = state.failed[note.id]
             when {
                 failure != null -> Text("TAGGING FAILED  ↻", Modifier.clip(RoundedCornerShape(2.dp))
@@ -367,13 +368,14 @@ internal fun NoteOverviewEntry(note: Note, modifier: Modifier = Modifier, tile: 
         .drawBehind { accent?.let { drawLine(it, Offset(2.dp.toPx(), 8.dp.toPx()),
             Offset(2.dp.toPx(), size.height - 8.dp.toPx()), 3.dp.toPx()) } }
         .then(modifier).padding(start = inset, end = inset, top = 14.dp, bottom = 13.dp)) {
-        val filled = note.items.filter { !it.section && it.text.isNotBlank() }
-        val preview = if(note.listKind==BookNotesWire.KIND) note.orderedBookComments().take(3).joinToString("  ·  ") { row ->
+        val filled = note.items.filter { !it.section && (it.text.isNotBlank() || note.files.any { f -> f.field == "item:${it.id}" }) }
+        val preview = if(note.listKind == PodcastNotesWire.KIND) note.podcastEntries().sortedWith(PodcastNotesWire.order).take(3).joinToString("  ·  ") { "${it.position.label} · ${it.text}" }
+        else if(note.listKind==BookNotesWire.KIND) note.orderedBookComments().take(3).joinToString("  ·  ") { row ->
             (row.passage?.let { "p.${it.pageNumber?.toString() ?: "…"} · ${row.text.ifBlank { "“${it.quote}”" }}" } ?: row.text)
-        } else if (note.checklist) filled.filter { !it.checked }.joinToString("  ·  ") { it.text.trim() }
-            else note.body.trim()
+        } else if (note.checklist) filled.filter { !it.checked }.joinToString("  ·  ") { note.fieldWithFileNames("item:${it.id}").trim() }
+            else note.fieldWithFileNames("body").trim()
         val heading = note.title
-        val previewLines = (if (note.checklist && note.listKind != BookNotesWire.KIND) 3 else 4) + if (heading.isBlank()) 1 else 0
+        val previewLines = (if (note.checklist && !isSourceNoteKind(note.listKind)) 3 else 4) + if (heading.isBlank()) 1 else 0
         if (summaryOnly) {
             Text(note.overviewSummary.ifBlank { "No summary yet" }, style = Type.entry,
                 color = if (note.summary.isBlank()) Muted else Ink)
@@ -406,7 +408,7 @@ internal fun PhotoImage(file: File, label: String, modifier: Modifier, maxPixels
             } catch (_: java.io.IOException) { null }
         }
     }
-    Box(modifier.background(Pine), contentAlignment = Alignment.Center) {
+    Box(modifier.background(Raised), contentAlignment = Alignment.Center) {
         bitmap?.let { Image(it, label, Modifier.fillMaxSize(), contentScale = if (fit) ContentScale.Fit else ContentScale.Crop) }
             ?: Glyph(R.drawable.ic_image)
     }

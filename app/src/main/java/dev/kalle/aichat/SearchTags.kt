@@ -36,16 +36,20 @@ internal fun SearchTags(query: String, search: (String) -> Unit, catalog: List<N
                         MenuDivider()
                     }
                     val matching = catalog.filter { it.name.contains(tagQuery.trim(), true) || it.shorthand.contains(tagQuery.trim(), true) }
-                    for (loose in listOf(false, true)) {
-                        val tags = matching.filter { it.loose == loose }
+                    for (group in listOf("List types", "Configured tags", "Loose tags")) {
+                        val tags = matching.filter { tag -> when (group) {
+                            "List types" -> tag.isListTypeTag
+                            "Loose tags" -> !tag.isListTypeTag && tag.loose
+                            else -> !tag.isListTypeTag && !tag.loose
+                        } }
                         if (tags.isNotEmpty()) {
-                            Caps(if (loose) "Loose tags" else "Configured tags", Modifier.padding(start = 18.dp, top = 12.dp, bottom = 4.dp))
+                            Caps(group, Modifier.padding(start = 18.dp, top = 12.dp, bottom = 4.dp))
                             tags.forEach { tag ->
                                 val checked = tag.id in active
                                 DropdownMenuItem(text = {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Text(tag.name, Modifier.weight(1f), style = Type.small, color = Color(tag.color))
-                                        if (notes.isNotEmpty()) Text(notes.count { tag.name in it.tags }.toString(),
+                                        if (notes.isNotEmpty()) Text(notes.count { it.hasTag(tag) }.toString(),
                                             Modifier.padding(start = 8.dp), style = Type.small, color = Muted)
                                     }
                                 }, onClick = { select(if (checked) active - tag.id else active + tag.id) },

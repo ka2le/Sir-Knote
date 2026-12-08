@@ -65,6 +65,7 @@ internal fun Note.versionLines(): List<VersionLine> = buildList {
     line("Title: $title", VersionField.TITLE)
     if (body.isNotEmpty()) body.lines().forEach { line(it) }
     items.forEach { row ->
+        row.podcastPosition?.let { line("Podcast · ${it.label}") }
         row.passage?.let { line("Passage · page ${it.pageNumber ?: it.page}"); it.quote.lines().forEach { text -> line(text) } }
         if (row.timestamp != null || row.timestampDraft != null) line(TimestampedList.display(row))
         val text = if (row.section) "--- ${row.text} ---" else "${if (row.checked) "☑" else "☐"} ${row.text}"
@@ -72,6 +73,7 @@ internal fun Note.versionLines(): List<VersionLine> = buildList {
         if (row.sectionColor != null || row.colorBelow) line("Section colour: ${row.sectionColor ?: "Default"} · Colour rows below: ${row.colorBelow}", VersionField.SECTION_COLOUR)
     }
     photos.forEach { line("Image: ${it.name}", VersionField.PHOTO) }
+    files.forEach { line("File: ${it.name} · ${it.field} @ ${it.offset}", VersionField.PHOTO) }
     line("Tags: ${tags.sorted().joinToString(", ")}", VersionField.TAGS)
     ("AI summary: $summary").lines().forEach { line(it, VersionField.SUMMARY) }
     line("${if (checklist) "List" else "Note"} · $listKind", VersionField.KIND)

@@ -9,7 +9,7 @@ internal val codexModel = ModelFile(Uri.parse("codex://chatgpt"), "Codex", false
 
 internal suspend fun CloudWorkbench.infer(turns: List<Turn>, question: String, system: String, stop: StopRequest,
                                          status: (String) -> Unit, text: (String) -> Unit, allowEmpty: Boolean = false,
-                                         continueInBackground: Boolean = false): Result = withContext(Dispatchers.Main.immediate) {
+                                         continueInBackground: Boolean = false, thinking: (String) -> Unit = {}): Result = withContext(Dispatchers.Main.immediate) {
     stop.check()
     val current = state.value
     check(current.modelReady) { "Continue with ChatGPT and choose an available model in Settings → Codex." }
@@ -22,7 +22,7 @@ internal suspend fun CloudWorkbench.infer(turns: List<Turn>, question: String, s
     try {
         status("Codex is working…")
         val answer = generate(current.active, current.model, history, system, allowEmpty = allowEmpty,
-            continueInBackground = continueInBackground) { snapshot ->
+            continueInBackground = continueInBackground, onThinking = thinking) { snapshot ->
             if (first == null && snapshot.isNotBlank()) first = SystemClock.elapsedRealtime()
             text(snapshot)
         }

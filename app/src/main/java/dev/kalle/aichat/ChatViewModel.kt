@@ -38,6 +38,10 @@ internal data class ChatUi(
     val replyUndo: Turn? = null, val draft: String = "",
     val followUp: String? = null, val followUpRunning: Boolean = false,
     val errorRepair: NoteRepair? = null,
+    val attachments: List<ChatAttachment> = emptyList(),
+    val attachmentError: String? = null, val importingAttachments: Boolean = false,
+    val attachmentModelRequired: Boolean = false,
+    val liveThinking: String = "",
 )
 
 internal class ChatViewModel @JvmOverloads constructor(application: Application,
@@ -48,6 +52,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     }
     val modelLibrary = ModelLibrary(application, viewModelScope)
     private val store = ChatStore(application)
+    private val attachmentStore = ChatAttachmentStore(application)
     private var browsing: List<Long>? = null
     val diagnostics = BatteryDiagnostics(application, viewModelScope)
     val diagnosticsOpen = MutableStateFlow(false)
@@ -389,7 +394,8 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                 val model = state.model
                 val input = state.followUp ?: state.draft
                 if (model == null || model.gguf || model.uri.scheme == "codex" || !visible || destination != WorkspaceTab.CHAT ||
-                    state.busy || state.followUpRunning || input.isBlank()) null
+                    state.busy || state.followUpRunning || input.isBlank() || state.attachments.isNotEmpty() ||
+                    state.turns.any { it.attachments.isNotEmpty() }) null
                 else DraftPrefillTarget(state.current, state.turns, model, promptSettings.system(PromptMode.CHAT, noteState.notes),
                     input, state.followUp != null)
             }.combine(actionPage) { target, page -> target.takeIf { page == null } }
@@ -410,7 +416,16 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                     }
                 }
         }
-        action { refresh(prefs.getLong("chat", 0).takeIf { it != 0L }) }
+        action {
+            refresh(prefs.getLong("chat", 0).takeIf { it != 0L })
+            // Inspect older library records that predate modality metadata.
+            if (savedModel != null && !savedModel.gguf) {
+                val inspected = modelLibrary.import(savedModel.uri)
+                localModel = inspected
+                selectedLocal.value = inspected
+                if (!codex.value) mutable.update { it.copy(model = inspected) }
+            }
+        }
     }
     fun showTab(value: WorkspaceTab) {
         if (tab.value != value) cancelFollowUp()
@@ -482,7 +497,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             catch (e: CancellationException) { throw e }
             catch (e: Exception) { error(e) }
             catch (e: LinkageError) { error(e) }
-            finally { stopRequest = null; mutable.update { it.copy(busy = false, running = null, live = "", status = "") } }
+            finally { stopRequest = null; mutable.update { it.copy(busy = false, running = null, live = "", liveThinking = "", status = "") } }
         }
     }
     private fun errorMessage(e: Throwable) = when (e) {
@@ -498,10 +513,44 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         val id = requested?.takeIf { key -> chats.any { it.id == key } }
         val turns = withContext(Dispatchers.IO) { store.turns(id) }
         prefs.edit().putLong("chat", id ?: 0L).apply()
-        mutable.update { it.copy(chats = chats, current = id, turns = turns, draft = prefs.getString(draftKey(id), "").orEmpty()) }
+        mutable.update { it.copy(chats = chats, current = id, turns = turns, draft = prefs.getString(draftKey(id), "").orEmpty(),
+            attachments = readAttachments(prefs.getString(attachmentKey(id), "[]")), attachmentError = if (it.current == id) it.attachmentError else null) }
     }
 
     private fun draftKey(id: Long?) = "draft.${id ?: "new"}"
+    private fun attachmentKey(id: Long?) = "attachments.${id ?: "new"}"
+    fun attach(uris: List<Uri>) {
+        if (uris.isEmpty() || mutable.value.importingAttachments || mutable.value.busy) return
+        val before = mutable.value
+        cancelFollowUp()
+        mutable.update { it.copy(importingAttachments = true, attachmentError = null, attachmentModelRequired = false) }
+        viewModelScope.launch {
+            val imported = mutableListOf<ChatAttachment>()
+            try {
+                require(before.attachments.size + uris.size <= MAX_CHAT_ATTACHMENTS) { "Attach up to 8 files per message." }
+                withContext(Dispatchers.IO) { uris.forEach { imported += attachmentStore.import(it, before.model?.vision == true) } }
+                val combined = before.attachments + imported
+                require(combined.sumOf { it.pages } <= MAX_CHAT_ATTACHMENTS) { "Attach up to 8 images or PDF pages per message." }
+                prefs.edit().putString(attachmentKey(before.current), encodeAttachments(combined)).apply()
+                if (mutable.value.current == before.current) mutable.update { it.copy(attachments = combined) }
+            } catch (e: Exception) {
+                withContext(NonCancellable + Dispatchers.IO) { attachmentStore.remove(imported) }
+                if (e is CancellationException) throw e
+                mutable.update { it.copy(attachmentError = e.localizedMessage ?: "Could not attach the selected files.",
+                    attachmentModelRequired = e is AttachmentNeedsVision) }
+            } finally { mutable.update { it.copy(importingAttachments = false) } }
+        }
+    }
+    fun removeAttachment(id: String) {
+        val state = mutable.value
+        if (state.importingAttachments || state.busy) return
+        val removed = state.attachments.filter { it.id == id }
+        val remaining = state.attachments.filterNot { it.id == id }
+        prefs.edit().putString(attachmentKey(state.current), encodeAttachments(remaining)).apply()
+        mutable.update { it.copy(attachments = remaining, attachmentError = null) }
+        viewModelScope.launch(Dispatchers.IO) { attachmentStore.remove(removed) }
+    }
+    fun clearAttachmentError() { mutable.update { it.copy(attachmentError = null, attachmentModelRequired = false) } }
     fun writeDraft(text: String) {
         val state = mutable.value
         state.current?.let { dismissedFollowUps[it] = state.turns }
@@ -612,8 +661,13 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     }
     fun delete(id: Long) = action {
         mutable.update { it.copy(replyUndo = null) }
-        withContext(Dispatchers.IO) { store.deleteChat(id) }
-        prefs.edit().remove(draftKey(id)).apply()
+        val drafts = readAttachments(prefs.getString(attachmentKey(id), "[]"))
+        withContext(Dispatchers.IO) {
+            val saved = store.turns(id).flatMap { it.attachments }
+            store.deleteChat(id)
+            attachmentStore.remove(saved + drafts)
+        }
+        prefs.edit().remove(draftKey(id)).remove(attachmentKey(id)).apply()
         refresh(mutable.value.current)
     }
     fun edit(turn: Long, question: Boolean, text: String) = action {
@@ -647,7 +701,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     fun background() { notes.checkpointVersions(); diagnostics.foreground(false); cancelFollowUp(); foreground.value = false; cloud.background(); keep.setForeground(false); if (modelLibrary.state.value.downloading != null) modelLibrary.cancel() }
     fun undoReply() = action {
         val old = mutable.value.replyUndo ?: return@action
-        withContext(Dispatchers.IO) { store.finish(old.id, old.answer, old.state, old.model, old.metrics) }
+        withContext(Dispatchers.IO) { store.finish(old.id, old.answer, old.state, old.model, old.metrics, old.thinking) }
         mutable.update { it.copy(replyUndo = null) }
         refresh(mutable.value.current)
     }
@@ -983,15 +1037,30 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         val last = before.turns.lastOrNull()
         if (retry && (last == null || (last.answer.isNotBlank() && !replaceExisting))) return@action
         val question = (if (retry) last!!.question else input).trim()
-        if (question.isEmpty()) return@action
+        if (before.importingAttachments) return@action
+        val attachments = if (retry) last!!.attachments else before.attachments
+        if (question.isEmpty() && attachments.isEmpty()) return@action
+        if (!model.vision && (attachments.any { it.needsVision } || before.turns.any { t -> t.answer.isNotBlank() && t.attachments.any { it.needsVision } })) {
+            mutable.update { it.copy(attachmentError = "This conversation contains images. Choose a LiteRT model with vision to send.", attachmentModelRequired = true) }
+            return@action
+        }
+        withContext(Dispatchers.IO) { attachments.forEach { file ->
+            file.content(getApplication())
+            check(file.images(getApplication()).all { it.isFile }) { "${file.name} is missing. Remove it and attach the file again." }
+        } }
         val (chat, turn) = if (retry) checkNotNull(before.current) to last!!.id
-            else withContext(Dispatchers.IO) { store.begin(before.current, question, model.name) }
+            else withContext(Dispatchers.IO) { store.begin(before.current, question, model.name, attachments) }
+        if (!retry) {
+            prefs.edit().remove(attachmentKey(before.current)).apply()
+            mutable.update { it.copy(attachments = emptyList(), attachmentError = null) }
+        }
         if (!retry && mutable.value.draft == input) writeDraft("")
         val stop = StopRequest()
         stopRequest = stop
-        mutable.update { it.copy(running = turn, status = "Preparing reply…", replyUndo = if (replaceExisting) last else null) }
+        mutable.update { it.copy(running = turn, live = "", liveThinking = "", status = "Preparing reply…", replyUndo = if (replaceExisting) last else null) }
         refresh(chat)
         var answer = ""
+        var thinking = ""
         var lastPublish = 0L
         var metrics: Metrics? = null
         var outcome = "interrupted"
@@ -1009,9 +1078,14 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                         lastPublish = now
                         mutable.update { it.copy(live = snapshot) }
                     }
-                }, system = promptSettings.system(PromptMode.CHAT, notes.ui.value.notes), followUpWarmup = warmup)
+                }, system = promptSettings.system(PromptMode.CHAT, notes.ui.value.notes), followUpWarmup = warmup,
+                attachments = attachments, thinking = { snapshot ->
+                    thinking = snapshot
+                    mutable.update { it.copy(liveThinking = snapshot) }
+                })
             answer = result.answer
             metrics = result.metrics
+            check(result.limited || chatReply(answer).answer.isNotBlank()) { "The model did not finish its answer." }
             outcome = if (result.limited) "limit" else "complete"
         } catch (e: CancellationException) {
             stop.stop()
@@ -1023,7 +1097,10 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             outcome = "failed"
             error(e)
         } finally {
-            withContext(NonCancellable + Dispatchers.IO) { store.finish(turn, answer, outcome, model.name, metrics) }
+            val reply = chatReply(answer)
+            withContext(NonCancellable + Dispatchers.IO) {
+                store.finish(turn, reply.answer, outcome, model.name, metrics, combinedThinking(thinking, reply.thinking))
+            }
             refresh(chat)
         }
     }

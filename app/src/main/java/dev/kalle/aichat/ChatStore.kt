@@ -10,6 +10,8 @@ internal data class Chat(val id: Long, val title: String, val updated: Long)
 internal data class Turn(
     val id: Long, val question: String, val answer: String,
     val state: String, val model: String, val metrics: Metrics?,
+    val attachments: List<ChatAttachment> = emptyList(),
+    val thinking: String = "",
 )
 internal data class Metrics(
     val prefillRate: Double?, val generationRate: Double?, val inputTokens: Int?, val outputTokens: Int?,
@@ -31,47 +33,51 @@ internal data class Metrics(
     }
 }
 
-internal class ChatStore(context: Context) : SQLiteOpenHelper(context, "chats.db", null, 1) {
+internal class ChatStore(context: Context) : SQLiteOpenHelper(context, "chats.db", null, 3) {
     override fun onConfigure(db: SQLiteDatabase) = db.setForeignKeyConstraintsEnabled(true)
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL("CREATE TABLE chat(id INTEGER PRIMARY KEY, title TEXT NOT NULL, updated INTEGER NOT NULL)")
         db.execSQL("""CREATE TABLE turn(id INTEGER PRIMARY KEY, chat_id INTEGER NOT NULL REFERENCES chat(id) ON DELETE CASCADE,
             question TEXT NOT NULL, answer TEXT NOT NULL DEFAULT '', state TEXT NOT NULL DEFAULT 'interrupted',
-            model TEXT NOT NULL, metrics TEXT)""")
+            model TEXT NOT NULL, metrics TEXT, attachments TEXT NOT NULL DEFAULT '[]', thinking TEXT NOT NULL DEFAULT '')""")
         db.execSQL("CREATE INDEX turn_chat ON turn(chat_id, id)")
     }
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) db.execSQL("ALTER TABLE turn ADD COLUMN attachments TEXT NOT NULL DEFAULT '[]'")
+        if (oldVersion < 3) db.execSQL("ALTER TABLE turn ADD COLUMN thinking TEXT NOT NULL DEFAULT ''")
+    }
 
     fun chats(): List<Chat> = readableDatabase.rawQuery("SELECT id,title,updated FROM chat ORDER BY updated DESC,id DESC", null).use { c ->
         buildList { while (c.moveToNext()) add(Chat(c.getLong(0), c.getString(1), c.getLong(2))) }
     }
     fun turns(chat: Long?): List<Turn> {
         if (chat == null) return emptyList()
-        return readableDatabase.rawQuery("SELECT id,question,answer,state,model,metrics FROM turn WHERE chat_id=? ORDER BY id",
+        return readableDatabase.rawQuery("SELECT id,question,answer,state,model,metrics,attachments,thinking FROM turn WHERE chat_id=? ORDER BY id",
             arrayOf(chat.toString())).use { c ->
             buildList { while (c.moveToNext()) add(Turn(c.getLong(0), c.getString(1), c.getString(2), c.getString(3),
-                c.getString(4), Metrics.read(c.getString(5)))) }
+                c.getString(4), Metrics.read(c.getString(5)), readAttachments(c.getString(6)), c.getString(7))) }
         }
     }
-    fun begin(chat: Long?, question: String, model: String): Pair<Long, Long> {
+    fun begin(chat: Long?, question: String, model: String, attachments: List<ChatAttachment> = emptyList()): Pair<Long, Long> {
         val db = writableDatabase
         db.beginTransaction()
         try {
             val now = System.currentTimeMillis()
             val chatId = chat ?: db.insertOrThrow("chat", null, ContentValues().apply {
-                put("title", question.lineSequence().first().take(70)); put("updated", now)
+                put("title", question.ifBlank { attachments.firstOrNull()?.name ?: "New chat" }.lineSequence().first().take(70)); put("updated", now)
             })
             db.execSQL("UPDATE chat SET updated=? WHERE id=?", arrayOf(now, chatId))
             val turn = db.insertOrThrow("turn", null, ContentValues().apply {
-                put("chat_id", chatId); put("question", question); put("model", model)
+                put("chat_id", chatId); put("question", question); put("model", model); put("attachments", encodeAttachments(attachments))
             })
             db.setTransactionSuccessful()
             return chatId to turn
         } finally { db.endTransaction() }
     }
-    fun finish(id: Long, answer: String, state: String, model: String, metrics: Metrics?) {
+    fun finish(id: Long, answer: String, state: String, model: String, metrics: Metrics?, thinking: String = "") {
         writableDatabase.update("turn", ContentValues().apply {
             put("answer", answer); put("state", state); put("model", model); put("metrics", metrics?.encode())
+            put("thinking", thinking)
         }, "id=?", arrayOf(id.toString()))
     }
     fun edit(id: Long, question: Boolean, text: String) {

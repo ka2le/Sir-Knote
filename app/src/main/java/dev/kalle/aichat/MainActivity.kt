@@ -59,7 +59,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // Rotation and process restoration keep the current view; a fresh launch selects its entry point.
-        if (savedInstanceState == null || intent.action=="dev.kalle.aichat.OPEN_BOOK_NOTE") openLauncher(intent)
+        if (savedInstanceState == null || intent.action in setOf("dev.kalle.aichat.OPEN_BOOK_NOTE", PodcastNotesWire.OPEN_NOTE)) openLauncher(intent)
         enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent {
@@ -76,8 +76,8 @@ class MainActivity : ComponentActivity() {
     override fun onStop() { model.background(); super.onStop() }
 
     private fun openLauncher(intent: Intent) {
-        if(intent.action=="dev.kalle.aichat.OPEN_BOOK_NOTE") {
-            bookNoteRequest=intent.getStringExtra("book_note"); bookCommentRequest=intent.getStringExtra("book_comment"); model.showTab(WorkspaceTab.NOTES); launcherRequest++; return
+        if(intent.action in setOf("dev.kalle.aichat.OPEN_BOOK_NOTE", PodcastNotesWire.OPEN_NOTE)) {
+            bookNoteRequest=intent.getStringExtra(if (intent.action == PodcastNotesWire.OPEN_NOTE) "podcast_note" else "book_note"); bookCommentRequest=intent.getStringExtra(if (intent.action == PodcastNotesWire.OPEN_NOTE) "podcast_comment" else "book_comment"); model.showTab(WorkspaceTab.NOTES); launcherRequest++; return
         }
         if (intent.action != Intent.ACTION_MAIN || !intent.hasCategory(Intent.CATEGORY_LAUNCHER)) return
         model.showTab(if (intent.component?.className == "$packageName.ChatLauncher") WorkspaceTab.CHAT else WorkspaceTab.NOTES)
@@ -223,7 +223,7 @@ internal fun ChatScreen(vm: ChatViewModel, settings: () -> Unit, pickModel: () -
                 Text(ui.chats.find { it.id == target }?.title ?: "New chat",
                     Modifier.fillMaxWidth().padding(20.dp), style = Type.heading, color = Ink)
                 Hairline()
-                ChatTranscript(ui.copy(current = target, turns = turns, live = "", running = null), Modifier.weight(1f))
+                ChatTranscript(ui.copy(current = target, turns = turns, live = "", liveThinking = "", running = null), Modifier.weight(1f))
             }
         }) {
         Column(Modifier.fillMaxSize()) {
@@ -281,9 +281,16 @@ internal fun ChatScreen(vm: ChatViewModel, settings: () -> Unit, pickModel: () -
                 }
             }
             Hairline()
+            if (ui.attachments.isNotEmpty()) ChatAttachmentList(ui.attachments,
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                remove = if (!ui.busy && !ui.importingAttachments) vm::removeAttachment else null)
+            if (ui.importingAttachments) Text("Attaching files…", Modifier.padding(horizontal = 20.dp, vertical = 6.dp), color = Muted, style = Type.small)
+            ui.attachmentError?.let { Notice(it, Danger, action = if (ui.attachmentModelRequired) "Models" else null,
+                onAction = pickModel, dismiss = vm::clearAttachmentError) }
             // End inset lines the send key up with the floating new-chat key above it (both 18dp from the edge).
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
+            Row(Modifier.fillMaxWidth().background(Panel).padding(start = 4.dp, end = 14.dp, top = 4.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically) {
+                ChatUpload(vm, ui)
                 BasicTextField(value = composerValue, onValueChange = { value ->
                     // Focusing an unfocused field can move its caret to the end. Keep
                     // the proposed message selected for the first keystroke instead.
@@ -305,7 +312,8 @@ internal fun ChatScreen(vm: ChatViewModel, settings: () -> Unit, pickModel: () -
                 if (ui.followUp != null) Tool(R.drawable.ic_close, "Clear follow-up suggestion", tint = Faint) { vm.writeDraft("") }
                 if (ui.running != null) Tool(R.drawable.ic_stop, "Stop generating", filled = true, action = vm::stop)
                 else if (ui.model == null && draft.isNotBlank()) Tool(R.drawable.ic_folder, "Choose model to send", !ui.busy, filled = true, action = pickModel)
-                else Tool(R.drawable.ic_send, "Send message", draft.isNotBlank() && !ui.busy && ui.model != null, filled = true) {
+                else Tool(R.drawable.ic_send, "Send message", (draft.isNotBlank() || ui.attachments.isNotEmpty()) && !ui.busy &&
+                    !ui.importingAttachments && ui.model != null, filled = true) {
                     vm.send(draft)
                 }
             }
@@ -378,7 +386,7 @@ internal fun ChatTranscript(ui: ChatUi, modifier: Modifier = Modifier, retry: ()
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(26.dp, Alignment.Top)) {
         items(ui.turns, key = { it.id }) { turn ->
-            TurnView(turn, ui, turn.id == ui.turns.last().id, retry, { question -> message(turn, question) })
+            TurnView(turn, ui, turn.id == ui.turns.last().id, retry, { followReply = false }, { question -> message(turn, question) })
         }
     }
 }
@@ -386,23 +394,30 @@ internal fun ChatTranscript(ui: ChatUi, modifier: Modifier = Modifier, retry: ()
 // Long-press either message for edit, copy and make-a-note; no per-message buttons.
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun TurnView(turn: Turn, ui: ChatUi, last: Boolean, retry: () -> Unit, message: (Boolean) -> Unit) {
+private fun TurnView(turn: Turn, ui: ChatUi, last: Boolean, retry: () -> Unit, inspectThinking: () -> Unit, message: (Boolean) -> Unit) {
     val active = ui.running == turn.id
-    val answer = if (active) ui.live else turn.answer
+    val source = if (active) ui.live else turn.answer
+    val reply = remember(source) { chatReply(source) }
+    val answer = reply.answer
+    val thinking = combinedThinking(if (active) ui.liveThinking else turn.thinking, reply.thinking)
     val quiet = remember { MutableInteractionSource() }
     Column(Modifier.fillMaxWidth()) {
         Box(Modifier.align(Alignment.End).fillMaxWidth(.88f), contentAlignment = Alignment.CenterEnd) {
-            ChatMessage(turn.question, Modifier.widthIn(max = 560.dp).clip(Corner).background(Pine)
+            Column(Modifier.widthIn(max = 560.dp).clip(Corner).background(Raised)
                 .combinedClickable(enabled = !ui.busy, onLongClickLabel = "Message actions", onLongClick = { message(true) }) {}
-                .padding(horizontal = 14.dp, vertical = 10.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (turn.attachments.isNotEmpty()) ChatAttachmentList(turn.attachments, Modifier.fillMaxWidth())
+                if (turn.question.isNotEmpty()) ChatMessage(turn.question)
+            }
         }
         Spacer(Modifier.height(16.dp))
         Text(turn.model.substringBeforeLast('.', turn.model).uppercase(), color = Faint, style = Type.meta,
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(6.dp))
+        if (thinking.isNotBlank()) ThinkingBlock(thinking, active && answer.isBlank() && ui.status != "Stopping…", inspectThinking)
         if (answer.isNotEmpty()) ChatMessage(answer, Modifier.fillMaxWidth().combinedClickable(interactionSource = quiet, indication = null,
             enabled = !ui.busy && !active, onLongClickLabel = "Reply actions", onLongClick = { message(false) }) {})
-        if (active && (answer.isEmpty() || ui.status == "Stopping…")) {
+        if (active && ((answer.isEmpty() && thinking.isBlank()) || ui.status == "Stopping…")) {
             Row(Modifier.padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.2.dp, color = Mint)
                 Text(ui.status, color = Muted, style = Type.small)

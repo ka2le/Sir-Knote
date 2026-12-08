@@ -239,6 +239,7 @@ class CloudWorkbench(context: Context, private val scope: CoroutineScope,
         client: String, model: String, history: List<CloudMessage>, instructions: String,
         allowEmpty: Boolean = false,
         continueInBackground: Boolean = false,
+        onThinking: (String) -> Unit = {},
         onText: (String) -> Unit,
     ): String {
         val current = state.value
@@ -254,7 +255,7 @@ class CloudWorkbench(context: Context, private val scope: CoroutineScope,
         state.value = current.copy(busy = true, error = "")
         try {
             val payload = CloudProtocol.request(model, history, instructions)
-            return reply(payload, access(), finalOnly = true, allowEmpty = allowEmpty, onText = onText)
+            return reply(payload, access(), finalOnly = true, allowEmpty = allowEmpty, onThinking = onThinking, onText = onText)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (failure: Exception) {
@@ -268,13 +269,14 @@ class CloudWorkbench(context: Context, private val scope: CoroutineScope,
         }
     }
 
-    private suspend fun reply(payload: JSONObject, token: String, finalOnly: Boolean=false, allowEmpty: Boolean=false, onText: (String)->Unit): String =
+    private suspend fun reply(payload: JSONObject, token: String, finalOnly: Boolean=false, allowEmpty: Boolean=false,
+                              onThinking: (String)->Unit = {}, onText: (String)->Unit): String =
         request(Request.Builder().url("${CloudProtocol.RESOURCE}/responses").header("Authorization","Bearer $token")
             .header("Accept","text/event-stream").post(payload.toString().toRequestBody("application/json".toMediaType())).build()) { response ->
             var raw = ""
             var status = "partial"
             try {
-                CloudResponses.read(response, finalOnly, allowEmpty) { text -> raw = text; onText(text) }.also {
+                CloudResponses.read(response, finalOnly, allowEmpty, onThinking) { text -> raw = text; onText(text) }.also {
                     raw = it; status = "completed"
                 }
             } finally { onOutput(raw, status) }

@@ -144,7 +144,7 @@ internal fun ChatActionDialog(target: ChatDialog, onDismiss: () -> Unit, save: (
     val initial = when (target) {
         is ChatDialog.Rename -> target.chat.title
         is ChatDialog.Remove -> target.chat.title
-        is ChatDialog.Message -> if (target.question) target.turn.question else target.turn.answer
+        is ChatDialog.Message -> if (target.question) target.turn.question else chatReply(target.turn.answer).answer
     }
     var value by rememberSaveable(target) { mutableStateOf(initial) }
     val removing = target is ChatDialog.Remove

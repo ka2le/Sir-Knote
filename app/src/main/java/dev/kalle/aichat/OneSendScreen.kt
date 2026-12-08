@@ -456,7 +456,7 @@ private fun ExpenseRow(split: SendSplit, row: SendRow.Expense, takeFocus: Boolea
     val editing = split.editing == expense.id
     val label = expense.title.trim().ifBlank { expense.amount.ifBlank { "this expense" } }
     Column(Modifier.fillMaxWidth()
-        .background(if (editing) Pine.copy(alpha = .45f) else Color.Transparent)
+        .background(if (editing) Raised.copy(alpha = .45f) else Color.Transparent)
         .partyBar(colors.group(row.group) ?: colors.people[row.owner])
         .drawBehind { if (!editing) drawLine(Rule, Offset(SendIndent.toPx(), size.height), Offset(size.width, size.height), .6.dp.toPx()) }
         .onFocusChanged { state ->
@@ -489,7 +489,7 @@ private fun SharePanel(split: SendSplit, row: SendRow.Share, colors: SendColors,
     val expense = row.expense
     val people = split.ordered()
     val change: (SendExpense) -> Unit = { if (!split.locked) controller.expense(it) }
-    Column(Modifier.fillMaxWidth().background(Pine.copy(alpha = .45f)).partyBar(colors.group(row.group) ?: colors.people[row.owner])
+    Column(Modifier.fillMaxWidth().background(Raised.copy(alpha = .45f)).partyBar(colors.group(row.group) ?: colors.people[row.owner])
         .drawBehind { drawLine(Rule, Offset(0f, size.height), Offset(size.width, size.height), .6.dp.toPx()) }
         .padding(start = SendIndent, end = 12.dp, top = 2.dp, bottom = 6.dp)) {
         Caps("Split between")

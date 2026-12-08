@@ -66,7 +66,7 @@ internal fun CalculatorScreen(vm: ChatViewModel, running: Boolean, pickModel: ()
                 row.forEach { label ->
                     val equals = label == "="
                     val operator = label in listOf("÷", "×", "−", "+", "√", "²", "%", "(", ")")
-                    Box(Modifier.weight(1f).height(56.dp).clip(Corner).background(when { equals -> Mint; operator -> Pine; else -> Panel })
+                    Box(Modifier.weight(1f).height(56.dp).clip(Corner).background(when { equals -> Ink; operator -> Raised; else -> Panel })
                         .clickable(enabled = !running, role = Role.Button) { key(label) }, contentAlignment = Alignment.Center) {
                         Text(label, color = when { equals -> Night; label == "C" || label == "⌫" -> Muted; operator -> Mint; else -> Ink },
                             style = Type.number.copy(fontWeight = FontWeight.Normal, fontSize = 21.sp))

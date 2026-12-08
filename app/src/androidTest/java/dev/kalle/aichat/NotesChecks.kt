@@ -3,6 +3,7 @@ package dev.kalle.aichat
 import android.app.Activity
 import android.app.Instrumentation
 import android.content.Context
+import android.content.Intent
 import android.content.ContextWrapper
 import android.database.DatabaseErrorHandler
 import android.database.sqlite.SQLiteDatabase
@@ -27,6 +28,19 @@ class NotesChecks : GemmaModelChecks() {
         if (args.getString("realGemma") == "true") { super.onStart(); return }
         val passed = mutableListOf<String>()
         try {
+            if (args.getString("thinkingOnly") == "true") {
+                val root = File(targetContext.cacheDir, "thinking-${newId()}").apply { mkdirs() }
+                try { thinkingChecks(isolatedContext(root)) } finally { root.deleteRecursively() }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: thinking migration, saved history, expand/collapse, streaming, completion, compact layout and scroll retention.\n") })
+                return
+            }
+            if (args.getString("chatAttachmentsOnly") == "true") {
+                val root = File(targetContext.cacheDir, "chat-attachments-${newId()}").apply { mkdirs() }
+                try { chatAttachmentChecks(isolatedContext(root), args.getString("renderOnly") != "true") }
+                finally { root.deleteRecursively() }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: attachment import, history, draft persistence, removal and chat UI.\n") })
+                return
+            }
             if (args.getString("contextualOnly") == "true") {
                 val root = File(targetContext.cacheDir, "contextual-${newId()}").apply { mkdirs() }
                 try { contextualNotesChecks(isolatedContext(root), args.getString("largeText") == "true") }
@@ -86,6 +100,40 @@ class NotesChecks : GemmaModelChecks() {
                 try { backspaceChecks(isolatedContext(root)) } finally { root.deleteRecursively() }
                 finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: list Backspace merge, hardware and phone input connections, join caret, Undo/Redo, selection, empty/first rows and persistence.\n") })
                 return
+            }
+            if (args.getString("seedFileUi") == "true") {
+                val id=seedFileUiFixtures(targetContext)
+                finish(Activity.RESULT_OK,Bundle().apply { putString("stream","PASS file upload UI fixtures prepared: $id\n") }); return
+            }
+            if (args.getString("verifyFileUi") == "true") {
+                val fixture=JSONObject(File(targetContext.filesDir,"file-ui-fixture.json").readText())
+                startActivitySync(Intent(targetContext,MainActivity::class.java).setAction("dev.kalle.aichat.OPEN_BOOK_NOTE")
+                    .putExtra("book_note",fixture.getString("note")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                android.os.SystemClock.sleep(700)
+                verifyFileUi(targetContext) { name,ok -> check(ok) { name };passed.add(name);sendStatus(0,Bundle().apply { putString("stream","PASS $name\n") }) }
+                finish(Activity.RESULT_OK,Bundle().apply { putString("stream","\n${passed.size} upload/copy UI checks passed.\n") }); return
+            }
+            if (args.getString("fileNotesOnly") == "true") {
+                val root = File(targetContext.cacheDir,"file-notes-${newId()}").apply { mkdirs() }
+                try { fileNotesChecks(isolatedContext(root)) { name,ok -> check(ok) { name }; passed.add(name); sendStatus(0,Bundle().apply { putString("stream","PASS $name\n") }) } }
+                finally { root.deleteRecursively() }
+                finish(Activity.RESULT_OK,Bundle().apply { putString("stream","\n${passed.size} file-note checks passed.\n") }); return
+            }
+            if (args.getString("receivedClipsOnly") == "true") {
+                receivedPodcastClipChecks(targetContext) { name,ok -> check(ok) { name }; passed.add(name); sendStatus(0,Bundle().apply { putString("stream","PASS $name\n") }) }
+                finish(Activity.RESULT_OK,Bundle().apply { putString("stream","\n${passed.size} received-clip checks passed.\n") }); return
+            }
+            if (args.getString("podcastNotesOnly") == "true") {
+                val root = File(targetContext.cacheDir, "podcast-notes-${newId()}").apply { mkdirs() }
+                try {
+                    val isolated = isolatedContext(root)
+                    val result: (String, Boolean) -> Unit = { name, ok ->
+                        check(ok) { name }; passed.add(name); sendStatus(0, Bundle().apply { putString("stream", "PASS $name\n") })
+                    }
+                    checkReadingNotes(isolated, result)
+                    checkPodcastNotes(isolated, result)
+                } finally { root.deleteRecursively() }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n${passed.size} reading and podcast-note checks passed.\n") }); return
             }
             if (args.getString("readingNotesOnly") == "true") {
                 val root=File(targetContext.cacheDir,"reading-notes-${newId()}").apply { mkdirs() }

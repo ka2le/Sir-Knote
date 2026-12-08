@@ -143,11 +143,12 @@ internal data class Trial(
 )
 
 internal fun Note.playgroundText(): String {
-    if(listKind==BookNotesWire.KIND) return (listOf(title,body) + items.map { row ->
-        row.passage?.let { "Page ${it.pageNumber?.toString() ?: "…"} · ${"%.1f%%".format(java.util.Locale.US,it.percent)}\n“${it.quote}”\n${row.text}" } ?: row.text
+    if (listKind == PodcastNotesWire.KIND) return (listOf(title, fieldWithFileNames("body")) + podcastEntries().sortedWith(PodcastNotesWire.order).map { "${it.position.label}\n${fieldWithFileNames("item:${it.id}")}" }).filter { it.isNotBlank() }.joinToString("\n\n")
+    if(listKind==BookNotesWire.KIND) return (listOf(title,fieldWithFileNames("body")) + items.map { row ->
+        row.passage?.let { "Page ${it.pageNumber?.toString() ?: "…"} · ${"%.1f%%".format(java.util.Locale.US,it.percent)}\n“${it.quote}”\n${fieldWithFileNames("item:${row.id}")}" } ?: fieldWithFileNames("item:${row.id}")
     }).filter { it.isNotBlank() }.joinToString("\n\n")
-    return listOf(title, if (checklist) items.filter { it.text.isNotBlank() }
+    return listOf(title, if (checklist) items.filter { it.text.isNotBlank() || files.any { f -> f.field == "item:${it.id}" } }
     .joinToString("\n") { if (it.section) "── ${it.text} ──" else (if (it.checked) "[x] " else "[ ] ") +
-        (if (effectiveKind() == TimestampedList.KIND) "${TimestampedList.display(it)} · " else "") + it.text } else body)
+        (if (effectiveKind() == TimestampedList.KIND) "${TimestampedList.display(it)} · " else "") + fieldWithFileNames("item:${it.id}") } else fieldWithFileNames("body"))
     .filter { it.isNotBlank() }.joinToString("\n\n")
 }

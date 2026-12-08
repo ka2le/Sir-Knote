@@ -1,4 +1,8 @@
 <p align="center">
+
+## Android release — 8 December 2026
+
+File/audio notes, chat text/image/PDF attachments where supported, expandable thinking/reasoning, derived list-type tags, and the certificate-restricted Buds podcast-note integration. See [verified 0.4.0 source and APK notes](RELEASE-2026-12-08.md).
   <img src="docs/assets/sir-knote.svg" width="120" alt="Sir Knote's bow-tied notebook icon">
 </p>
 

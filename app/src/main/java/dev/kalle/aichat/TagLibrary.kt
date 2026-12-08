@@ -126,13 +126,8 @@ private fun TagEditor(tag: NoteTag, catalog: List<NoteTag>, leave: () -> Unit, c
                     Text("Short", Modifier.padding(end = 12.dp), color = Muted, style = Type.small)
                     NoteField(tag.shorthand, "Shorthand", { change(tag.copy(shorthand = it)) }, Type.small.copy(color = Ink), Modifier.weight(1f), singleLine = true)
                 }
-                Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 8.dp)) {
-                    starterTags.map { it.color }.distinct().forEachIndexed { index, color ->
-                        Box(Modifier.size(48.dp).semantics { contentDescription = "Tag color ${index + 1}" }
-                            .selectable(tag.color == color, role = Role.RadioButton) { change(tag.copy(color = color)) }, contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(if (tag.color == color) 22.dp else 14.dp).background(Color(color), Corner))
-                        }
-                    }
+                ColorChoices(tag.color, "Tag", Modifier.padding(vertical = 8.dp)) { color ->
+                    if (color != null) change(tag.copy(color = color))
                 }
             }
         }

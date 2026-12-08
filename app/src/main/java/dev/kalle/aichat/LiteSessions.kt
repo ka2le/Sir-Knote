@@ -7,10 +7,10 @@ import org.json.JSONObject
 
 internal object LiteNative {
     init { System.loadLibrary("aichat_litert") }
-    external fun open(path: ByteArray, gpu: Boolean, capacity: Int, threads: Int, mtp: Boolean): Long
+    external fun open(path: ByteArray, gpu: Boolean, capacity: Int, threads: Int, mtp: Boolean, vision: Int = 0): Long
     external fun closeEngine(engine: Long)
     external fun engineCount(): Int
-    external fun renderer(engine: Long, systemJson: ByteArray, historyJson: ByteArray, thinking: Boolean): Long
+    external fun renderer(engine: Long, systemJson: ByteArray, historyJson: ByteArray, thinking: Boolean, limit: Int = 0): Long
     external fun render(renderer: Long, questionJson: ByteArray): ByteArray
     external fun closeRenderer(renderer: Long)
     external fun session(engine: Long, limit: Int, greedy: Boolean): Long
@@ -20,6 +20,26 @@ internal object LiteNative {
     external fun decode(session: Long, callback: GgufStream)
     external fun metrics(session: Long): DoubleArray
     external fun tokenize(engine: Long, text: ByteArray): IntArray
+    external fun sendImages(conversation: Long, message: ByteArray, callback: LiteMessageStream): DoubleArray
+    external fun cancelConversation(conversation: Long)
+}
+
+/** Conversation chunks contain JSON messages; session chunks are plain text. */
+internal class LiteMessageStream(private val stop: StopRequest, private val output: (String) -> Unit) {
+    private val answer = StringBuilder()
+    @Suppress("unused") fun isStopped() = stop.stopped
+    @Suppress("unused") fun onText(bytes: ByteArray) {
+        val message = JSONObject(bytes.decodeToString())
+        if (message.optString("channel") == "analysis") return
+        when (val content = message.opt("content")) {
+            is String -> answer.append(content)
+            is JSONArray -> for (i in 0 until content.length()) {
+                val part = content.optJSONObject(i) ?: continue
+                if (part.optString("type") == "text") answer.append(part.optString("text"))
+            }
+        }
+        output(answer.toString())
+    }
 }
 
 internal data class DraftPrefillTarget(val chat: Long?, val turns: List<Turn>, val model: ModelFile,
@@ -226,6 +246,36 @@ internal class Lite private constructor(private val engine: Long, private val ca
         val elapsedNanos = System.nanoTime() - started
         return lane.decode(stop, prepared.inputTokens, prepared.rate(elapsedNanos), output)
     }
+    fun runImages(context: android.content.Context, turns: List<Turn>, question: String,
+                  attachments: List<ChatAttachment>, system: String, stop: StopRequest, output: (String) -> Unit): Rates {
+        var recent = turns
+        while (true) {
+            stop.check()
+            val history = JSONArray(recent.flatMap { turn -> listOf(
+                attachmentMessage(context, turn.question, turn.attachments),
+                JSONObject().put("role", "assistant").put("content", turn.answer)) })
+            var conversation = 0L
+            try {
+                conversation = LiteNative.renderer(engine, JSONObject.quote(system).encodeToByteArray(),
+                    history.toString().encodeToByteArray(), thinking, minOf(PromptMode.CHAT.limit, capacity / 4))
+                val handle = conversation
+                stop.listen { LiteNative.cancelConversation(handle) }
+                stop.check()
+                val metrics = LiteNative.sendImages(handle, attachmentMessage(context, question, attachments).toString().encodeToByteArray(),
+                    LiteMessageStream(stop, output))
+                stop.check()
+                return Rates(metrics[2].validRate(), metrics[3].validRate(), metrics[0].toInt(), metrics[1].toInt(),
+                    metrics[1] >= minOf(PromptMode.CHAT.limit, capacity / 4))
+            } catch (e: Exception) {
+                stop.check()
+                if (!isContextLimit(e) || recent.isEmpty()) throw e
+                recent = recent.drop(maxOf(1, recent.size / 3))
+            } finally {
+                stop.listen(null)
+                if (conversation != 0L) LiteNative.closeRenderer(conversation)
+            }
+        }
+    }
     override fun close() {
         try { main.close(); auxiliary.clear() }
         finally { LiteNative.closeEngine(engine) }
@@ -237,13 +287,16 @@ internal class Lite private constructor(private val engine: Long, private val ca
                 val capacity = info.maxContextTokens().takeIf { it > 0 }?.coerceAtMost(WINDOW) ?: WINDOW
                 val supported = info.supportedBackends(Modality.TEXT)
                 val useMtp = mtp && info.hasSpeculativeDecodingSupport()
+                val vision = if (info.inputModalities().vision) info.supportedBackends(Modality.VISION).firstOrNull {
+                    it == BackendType.GPU || it == BackendType.CPU
+                }?.let { if (it == BackendType.GPU) 2 else 1 } ?: 0 else 0
                 var failure: Exception? = null
                 for (size in listOf(capacity, minOf(capacity, 4096)).distinct()) {
                     for (gpu in listOf(true, false).filter { if (it) BackendType.GPU in supported else BackendType.CPU in supported }) {
                         stop.check()
                         try {
                             val handle = LiteNative.open(path.encodeToByteArray(), gpu, size,
-                                Runtime.getRuntime().availableProcessors().coerceIn(1, 4), useMtp)
+                                Runtime.getRuntime().availableProcessors().coerceIn(1, 4), useMtp, vision)
                             try {
                                 val probe = LiteNative.session(handle, minOf(PromptMode.CHAT.limit, size / 4), false)
                                 val actual = try { LiteNative.metrics(probe)[4].toInt() } finally { LiteNative.closeSession(probe) }

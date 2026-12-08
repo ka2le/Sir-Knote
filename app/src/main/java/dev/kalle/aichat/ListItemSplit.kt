@@ -1,6 +1,6 @@
 package dev.kalle.aichat
 
-internal data class ListItemSplit(val items: List<CheckItem>, val target: String, val cursor: Int)
+internal data class ListItemSplit(val items: List<CheckItem>, val target: String, val cursor: Int, val files: List<NoteFile> = emptyList())
 
 internal fun Note.splitItem(id: String, start: Int, end: Int): ListItemSplit? {
     val index = items.indexOfFirst { it.id == id && !it.section }
@@ -17,5 +17,9 @@ internal fun Note.splitItem(id: String, start: Int, end: Int): ListItemSplit? {
     return ListItemSplit(items.toMutableList().apply {
         this[index] = source.copy(text = source.text.substring(0, left))
         add(index + 1, added)
-    }, added.id, prefix.length)
+    }, added.id, prefix.length, files.map { file ->
+        if (file.field != "item:$id") file
+        else if (file.offset >= right) file.copy(field = "item:${added.id}", offset = prefix.length + file.offset - right)
+        else file.copy(offset = file.offset.coerceAtMost(left))
+    })
 }

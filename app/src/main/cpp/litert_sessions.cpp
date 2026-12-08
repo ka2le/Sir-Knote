@@ -40,6 +40,7 @@ struct Stream {
     jobject callback;
     jmethodID stopped, text;
     LiteRtLmSession* session;
+    LiteRtLmConversation* conversation = nullptr;
     std::mutex mutex;
     std::condition_variable ready;
     std::string answer, error;
@@ -55,10 +56,11 @@ struct Stream {
         litert_lm_stream_chunk_get_error(chunk, &error);
         litert_lm_stream_chunk_get_text(chunk, &text);
         if (!final && env->CallBooleanMethod(self.callback, self.stopped)) {
-            litert_lm_session_cancel_process(self.session);
+            if (self.conversation) litert_lm_conversation_cancel_process(self.conversation);
+            else litert_lm_session_cancel_process(self.session);
         } else if (text && *text) {
-            self.answer += text;
-            auto bytes = output(env, self.answer);
+            if (!self.conversation) self.answer += text;
+            auto bytes = output(env, self.conversation ? std::string(text) : self.answer);
             if (bytes) { env->CallVoidMethod(self.callback, self.text, bytes); env->DeleteLocalRef(bytes); }
         }
         if (env->ExceptionCheck()) { env->ExceptionClear(); self.error = "Response callback failed"; }
@@ -74,13 +76,15 @@ struct Stream {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_kalle_aichat_LiteNative_open(JNIEnv* env, jobject, jbyteArray path, jboolean gpu, jint capacity, jint threads, jboolean mtp) {
+Java_dev_kalle_aichat_LiteNative_open(JNIEnv* env, jobject, jbyteArray path, jboolean gpu, jint capacity, jint threads, jboolean mtp, jint vision) {
     try {
         int major = 0, minor = 0, patch = 0;
         check(litert_lm_get_api_version(&major, &minor, &patch));
         if (major != 1) throw std::runtime_error("Incompatible LiteRT C API");
         Owned<LiteRtLmEngineSettings, litert_lm_engine_settings_delete> settings;
-        check(litert_lm_engine_settings_create(bytes(env, path).c_str(), gpu ? "gpu" : "cpu", nullptr, nullptr, settings.out()));
+        check(litert_lm_engine_settings_create(bytes(env, path).c_str(), gpu ? "gpu" : "cpu",
+            vision == 2 ? "gpu" : vision == 1 ? "cpu" : nullptr, nullptr, settings.out()));
+        if (vision) check(litert_lm_engine_settings_set_max_num_images(settings.value, 8));
         check(litert_lm_engine_settings_set_max_num_tokens(settings.value, capacity));
         check(litert_lm_engine_settings_set_num_threads(settings.value, threads));
         check(litert_lm_engine_settings_set_cache_dir(settings.value, ":nocache"));
@@ -103,10 +107,16 @@ extern "C" JNIEXPORT jint JNICALL
 Java_dev_kalle_aichat_LiteNative_engineCount(JNIEnv*, jobject) { return engines.load(); }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_kalle_aichat_LiteNative_renderer(JNIEnv* env, jobject, jlong engine, jbyteArray systemJson, jbyteArray historyJson, jboolean thinking) {
+Java_dev_kalle_aichat_LiteNative_renderer(JNIEnv* env, jobject, jlong engine, jbyteArray systemJson, jbyteArray historyJson, jboolean thinking, jint limit) {
     try {
         Owned<LiteRtLmConversationConfig, litert_lm_conversation_config_delete> config;
         check(litert_lm_conversation_config_create(config.out()));
+        if (limit > 0) {
+            SessionConfig session;
+            check(litert_lm_session_config_create(session.out()));
+            check(litert_lm_session_config_set_max_output_tokens(session.value, limit));
+            check(litert_lm_conversation_config_set_session_config(config.value, session.value));
+        }
         check(litert_lm_conversation_config_set_system_message(config.value, bytes(env, systemJson).c_str()));
         check(litert_lm_conversation_config_set_messages(config.value, bytes(env, historyJson).c_str()));
         Owned<LiteRtLmThinkingConfig, litert_lm_thinking_config_delete> tc;
@@ -229,4 +239,53 @@ Java_dev_kalle_aichat_LiteNative_tokenize(JNIEnv* env, jobject, jlong handle, jb
         if (result && count) env->SetIntArrayRegion(result, 0, count, ids);
         return result;
     } catch (const std::exception& e) { fail(env, e); return nullptr; }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_dev_kalle_aichat_LiteNative_cancelConversation(JNIEnv*, jobject, jlong handle) {
+    litert_lm_conversation_cancel_process(reinterpret_cast<LiteRtLmConversation*>(handle));
+}
+
+extern "C" JNIEXPORT jdoubleArray JNICALL
+Java_dev_kalle_aichat_LiteNative_sendImages(JNIEnv* env, jobject, jlong handle, jbyteArray message, jobject callback) {
+    auto* conversation = reinterpret_cast<LiteRtLmConversation*>(handle);
+    Stream stream{};
+    env->GetJavaVM(&stream.vm);
+    stream.callback = env->NewGlobalRef(callback);
+    stream.conversation = conversation;
+    auto cls = env->GetObjectClass(callback);
+    stream.stopped = env->GetMethodID(cls, "isStopped", "()Z");
+    stream.text = env->GetMethodID(cls, "onText", "([B)V");
+    jdoubleArray result = nullptr;
+    try {
+        if (env->CallBooleanMethod(callback, stream.stopped)) throw std::runtime_error("Stopped");
+        check(litert_lm_conversation_send_message_stream(conversation, bytes(env, message).c_str(), nullptr, nullptr, Stream::receive, &stream));
+        {
+            std::unique_lock<std::mutex> lock(stream.mutex);
+            stream.ready.wait(lock, [&] { return stream.done; });
+        }
+        check(litert_lm_conversation_wait_until_done(conversation));
+        if (!stream.error.empty()) throw std::runtime_error(stream.error);
+        Owned<LiteRtLmBenchmarkInfo, litert_lm_benchmark_info_delete> info;
+        check(litert_lm_conversation_get_benchmark_info(conversation, info.out()));
+        size_t p = 0, d = 0, input = 0, generated = 0;
+        double pp = 0, gen = 0;
+        check(litert_lm_benchmark_info_get_num_prefill_turns(info.value, &p));
+        check(litert_lm_benchmark_info_get_num_decode_turns(info.value, &d));
+        for (size_t i = 0; i < p; ++i) {
+            size_t tokens = 0;
+            check(litert_lm_benchmark_info_get_prefill_token_count_at(info.value, i, &tokens));
+            input += tokens;
+        }
+        if (p) check(litert_lm_benchmark_info_get_prefill_tokens_per_sec_at(info.value, p - 1, &pp));
+        if (d) {
+            check(litert_lm_benchmark_info_get_decode_token_count_at(info.value, d - 1, &generated));
+            check(litert_lm_benchmark_info_get_decode_tokens_per_sec_at(info.value, d - 1, &gen));
+        }
+        const double values[] = {double(input), double(generated), pp, gen};
+        result = env->NewDoubleArray(4);
+        if (result) env->SetDoubleArrayRegion(result, 0, 4, values);
+    } catch (const std::exception& e) { fail(env, e); }
+    env->DeleteGlobalRef(stream.callback);
+    return result;
 }

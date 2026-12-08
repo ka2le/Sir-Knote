@@ -13,7 +13,8 @@ import java.io.File
 
 internal data class ModelFile(val uri: Uri, val name: String, val gguf: Boolean,
     val mtp: Boolean = true, val draftUri: Uri? = null, val draftName: String? = null,
-    val bundledMtp: Boolean? = null, val draftTokens: Int = DEFAULT_MTP_DRAFT_TOKENS) {
+    val bundledMtp: Boolean? = null, val draftTokens: Int = DEFAULT_MTP_DRAFT_TOKENS,
+    val vision: Boolean = false) {
     val canMtp get() = if (gguf) draftUri != null else bundledMtp == true
     companion object {
         fun select(context: Context, uri: Uri, persist: Boolean = true): ModelFile {
@@ -34,7 +35,10 @@ internal data class ModelFile(val uri: Uri, val name: String, val gguf: Boolean,
                 NativeModelFiles.prepare("liblitertlm_jni.so")
                 com.google.ai.edge.litertlm.ModelInfo.from(access.file.absolutePath).use { info ->
                     require(info is com.google.ai.edge.litertlm.ModelInfo.Llm) { "Choose a LiteRT-LM language model." }
-                    model.copy(bundledMtp = info.hasSpeculativeDecodingSupport())
+                    model.copy(bundledMtp = info.hasSpeculativeDecodingSupport(), vision = info.inputModalities().vision &&
+                        info.supportedBackends(com.google.ai.edge.litertlm.Modality.VISION).any {
+                            it == com.google.ai.edge.litertlm.BackendType.CPU || it == com.google.ai.edge.litertlm.BackendType.GPU
+                        })
                 }
             }
         }

@@ -186,7 +186,12 @@ internal class Inference(private val context: Context, private val cloud: CloudW
     suspend fun generate(model: ModelFile, turns: List<Turn>, question: String, stop: StopRequest,
                          status: (String) -> Unit, text: (String) -> Unit, mode: PromptMode = PromptMode.CHAT,
                          system: String = prompts.system(mode, emptyList()), grammar: String? = null,
-                         followUpWarmup: FollowUpWarmup? = null, diagnosticReason: String = "request"): Result = withContext(Dispatchers.IO) {
+                         followUpWarmup: FollowUpWarmup? = null, diagnosticReason: String = "request",
+                         attachments: List<ChatAttachment> = emptyList(), thinking: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
+        val hasImages = attachments.any { it.needsVision } || turns.any { t -> t.answer.isNotBlank() && t.attachments.any { it.needsVision } }
+        require(!hasImages || model.vision) { "Choose a LiteRT model with vision for this conversation's images." }
+        val input = attachmentQuestion(context, question, attachments)
+        val expandedTurns = turns.map { it.copy(question = attachmentQuestion(context, it.question, it.attachments), answer = chatReply(it.answer).answer) }
         val category = when (mode) {
             PromptMode.CHAT -> "Chat reply"
             PromptMode.TAGS -> "Note tagging"
@@ -210,9 +215,9 @@ internal class Inference(private val context: Context, private val cloud: CloudW
             span?.executing()
             stop.check()
             recordRequest()
-            checkNotNull(cloud) { "Open Codex settings and continue with ChatGPT." }.infer(turns, question, system, stop, status, text,
+            checkNotNull(cloud) { "Open Codex settings and continue with ChatGPT." }.infer(expandedTurns, input, system, stop, status, text,
                 allowEmpty = mode == PromptMode.TASK || mode == PromptMode.SORT,
-                continueInBackground = mode == PromptMode.SORT).also {
+                continueInBackground = mode == PromptMode.SORT, thinking = thinking).also {
                     recordReply(it); span?.tokens(it.metrics.inputTokens, it.metrics.outputTokens)
                 }
         }
@@ -224,13 +229,13 @@ internal class Inference(private val context: Context, private val cloud: CloudW
             stop.check()
             recordRequest()
             status("Preparing reply…")
-            val history = turns.asSequence().filter { it.answer.isNotBlank() }.map { PairText(it.question, it.answer) }.toList().takeLast(64)
+            val history = expandedTurns.asSequence().filter { it.answer.isNotBlank() }.map { PairText(it.question, it.answer) }.toList().takeLast(64)
             var first: Long? = null
             var answer = ""
             val active = checkNotNull(engine)
             val streaming = java.util.concurrent.atomic.AtomicBoolean(true)
             var warming: Job? = null
-            val rates = active.run(history, question, mode, system, stop, grammar) { snapshot ->
+            val publish: (String) -> Unit = { snapshot ->
                 if (first == null && snapshot.isNotBlank()) first = SystemClock.elapsedRealtime()
                 answer = snapshot
                 text(snapshot)
@@ -247,6 +252,10 @@ internal class Inference(private val context: Context, private val cloud: CloudW
                     }
                 }
             }
+            val rates = if (hasImages) {
+                check(active is Lite) { "This runtime cannot read images." }
+                active.runImages(context, turns.filter { it.answer.isNotBlank() }.takeLast(64), question, attachments, system, stop, publish)
+            } else active.run(history, input, mode, system, stop, grammar, publish)
             streaming.set(false)
             val done = SystemClock.elapsedRealtime()
             warming?.join()

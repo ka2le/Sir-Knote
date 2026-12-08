@@ -57,9 +57,38 @@ internal object CloudResponses {
         }
         return text.toString()
     }
+
+    /** Public summary text only. Encrypted reasoning and token counts are never display text. */
+    private class Thinking(private val response: Response, private val publish: (String) -> Unit) {
+        private val parts = sortedMapOf<Pair<Int, Int>, String>(compareBy<Pair<Int, Int>> { it.first }.thenBy { it.second })
+        fun part(output: Int, index: Int, value: String, delta: Boolean = false) {
+            val key = output to index
+            val next = if (delta) parts[key].orEmpty() + value else value
+            if (parts[key] == next) return
+            parts[key] = next
+            val snapshot = parts.values.joinToString("\n\n")
+            if (snapshot.length > TEXT_LIMIT) throw failure(response, "thinking_too_long")
+            publish(snapshot)
+        }
+        fun item(output: Int, item: JSONObject) {
+            if (item.optString("type") != "reasoning") return
+            val summary = item.optJSONArray("summary") ?: return
+            for (i in 0 until summary.length()) {
+                val part = summary.optJSONObject(i) ?: continue
+                if (part.optString("type") == "summary_text") {
+                    part(output, i, part.opt("text") as? String ?: throw failure(response, "invalid_reasoning_summary"))
+                }
+            }
+        }
+        fun completed(json: JSONObject) {
+            val output = json.optJSONArray("output") ?: return
+            for (i in 0 until output.length()) output.optJSONObject(i)?.let { item(i, it) }
+        }
+    }
     fun read(response: Response,onText: (String)->Unit): String = read(response,false,onText = onText)
 
-    fun read(response: Response,finalOnly: Boolean,allowEmpty: Boolean = false,onText: (String)->Unit): String {
+    fun read(response: Response,finalOnly: Boolean,allowEmpty: Boolean = false,
+             onThinking: (String)->Unit = {},onText: (String)->Unit): String {
         val source=response.body?.source() ?: throw failure(response,"empty_response")
         val media=response.body?.contentType()
         val isSse=media?.type.equals("text",true) && media?.subtype.equals("event-stream",true)
@@ -68,16 +97,17 @@ internal object CloudResponses {
             val body=runCatching { json(source,response) }.getOrNull()
             throw failure(response,"request_rejected",body?.let(::shape) ?: "Non-JSON error",body?.let(::errorObject))
         }
-        if(isSse) return stream(source,response,finalOnly,allowEmpty,onText)
+        if(isSse) return stream(source,response,finalOnly,allowEmpty,onThinking,onText)
         // Some gateways omit/mislabel Content-Type. Inspect bounded bytes without consuming them.
         source.request(64)
         val prefix=source.buffer.clone().readUtf8(minOf(source.buffer.size,256)).removePrefix("\uFEFF").trimStart()
-        if(listOf("data:","event:",":","id:","retry:").any(prefix::startsWith)) return stream(source,response,finalOnly,allowEmpty,onText)
+        if(listOf("data:","event:",":","id:","retry:").any(prefix::startsWith)) return stream(source,response,finalOnly,allowEmpty,onThinking,onText)
         if(prefix.startsWith("{") || media?.subtype=="json" || media?.subtype?.endsWith("+json")==true) {
             val body=json(source,response)
             if(body.has("detail") || body.has("error") && !body.isNull("error"))
                 throw failure(response,"request_rejected",shape(body),errorObject(body))
             val text=completedText(body,response,finalOnly)
+            Thinking(response, onThinking).completed(body)
             if(text.isBlank() && !allowEmpty) throw failure(response,"completed_without_text",shape(body))
             onText(text)
             return text
@@ -88,8 +118,10 @@ internal object CloudResponses {
             else -> "Unrecognized body"
         })
     }
-    private fun stream(source: BufferedSource,response: Response,finalOnly: Boolean,allowEmpty: Boolean,onText: (String)->Unit): String {
+    private fun stream(source: BufferedSource,response: Response,finalOnly: Boolean,allowEmpty: Boolean,
+                       onThinking: (String)->Unit,onText: (String)->Unit): String {
         val text=StringBuilder()
+        val thinking = Thinking(response, onThinking)
         val commentary = mutableSetOf<Int>()
         var finalText: String?=null
         val parser=CloudEvents { event ->
@@ -98,6 +130,21 @@ internal object CloudResponses {
                     val index = event.optInt("output_index", -1)
                     if (finalOnly && index >= 0 && event.optJSONObject("item")?.optString("phase") == "commentary") {
                         commentary.add(index)
+                    }
+                    event.optJSONObject("item")?.let { thinking.item(index, it) }
+                }
+                "response.output_item.done" -> event.optJSONObject("item")?.let { thinking.item(event.optInt("output_index", 0), it) }
+                "response.reasoning_summary_text.delta", "response.reasoning_summary_text.done" -> {
+                    val delta = event.optString("type").endsWith(".delta")
+                    val value = event.opt(if (delta) "delta" else "text") as? String
+                        ?: throw failure(response, "invalid_reasoning_summary")
+                    thinking.part(event.optInt("output_index", 0), event.optInt("summary_index", 0), value, delta)
+                }
+                "response.reasoning_summary_part.added", "response.reasoning_summary_part.done" -> {
+                    val part = event.optJSONObject("part")
+                    if (part?.optString("type") == "summary_text") {
+                        thinking.part(event.optInt("output_index", 0), event.optInt("summary_index", 0),
+                            part.opt("text") as? String ?: throw failure(response, "invalid_reasoning_summary"))
                     }
                 }
                 "response.output_text.delta","response.refusal.delta" -> {
@@ -108,7 +155,10 @@ internal object CloudResponses {
                     if(text.length>TEXT_LIMIT) throw failure(response,"reply_too_long")
                     onText(text.toString())
                 }
-                "response.completed" -> event.optJSONObject("response")?.let { finalText=completedText(it,response,finalOnly) }
+                "response.completed" -> event.optJSONObject("response")?.let {
+                    finalText=completedText(it,response,finalOnly)
+                    thinking.completed(it)
+                }
                 "response.failed","response.incomplete","error" -> throw failure(response,"response_failed_or_incomplete","SSE error",errorObject(event) ?: event)
             }
         }

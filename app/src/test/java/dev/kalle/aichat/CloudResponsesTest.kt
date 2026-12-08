@@ -17,6 +17,59 @@ import org.junit.Test
 import java.util.concurrent.TimeUnit
 
 class CloudResponsesTest {
+    private fun reasoning(vararg parts: String) = JSONObject().put("type", "reasoning")
+        .put("encrypted_content", "never display this")
+        .put("summary", JSONArray(parts.map { JSONObject().put("type", "summary_text").put("text", it) }))
+
+    @Test fun streamsThinkingSeparatelyAndDoesNotDuplicateDoneEvents() {
+        val thoughts = mutableListOf<String>()
+        val answers = mutableListOf<String>()
+        val body = event("response.reasoning_summary_part.added", ",\"output_index\":0,\"summary_index\":0,\"part\":{\"type\":\"summary_text\",\"text\":\"\"}") +
+            event("response.reasoning_summary_text.delta", ",\"output_index\":0,\"summary_index\":0,\"delta\":\"Checking\"") +
+            event("response.reasoning_summary_text.delta", ",\"output_index\":0,\"summary_index\":0,\"delta\":\" the numbers.\"") +
+            event("response.reasoning_summary_text.done", ",\"output_index\":0,\"summary_index\":0,\"text\":\"Checking the numbers.\"") +
+            event("response.output_item.done", ",\"output_index\":0,\"item\":${reasoning("Checking the numbers.")}") +
+            event("response.output_text.delta", ",\"delta\":\"42\"") +
+            event("response.completed", ",\"response\":${completed("42").put("output", JSONArray().put(reasoning("Checking the numbers.")).put(message("42")))}")
+        http(body).use {
+            assertEquals("42", CloudResponses.read(it, finalOnly = true, onThinking = thoughts::add, onText = answers::add))
+        }
+        assertEquals(listOf("", "Checking", "Checking the numbers."), thoughts)
+        assertEquals(listOf("42"), answers)
+    }
+
+    @Test fun recoversMultipleThinkingPartsFromJsonAndCompletionOnlyStreams() {
+        val final = completed().put("output", JSONArray().put(reasoning("First", "Second")).put(message("Hello")))
+        for ((body, type) in listOf(final.toString() to "application/json", event("response.completed", ",\"response\":$final") to "text/event-stream")) {
+            val thoughts = mutableListOf<String>()
+            http(body, type).use {
+                assertEquals("Hello", CloudResponses.read(it, finalOnly = true, onThinking = thoughts::add) {})
+            }
+            assertEquals("First\n\nSecond", thoughts.last())
+            assertFalse(thoughts.any { it.contains("never display") })
+        }
+    }
+
+    @Test fun interruptedThinkingIsDeliveredButNeverCountsAsAnAnswer() {
+        val thoughts = mutableListOf<String>()
+        val body = event("response.reasoning_summary_text.delta", ",\"delta\":\"Still checking\"")
+        http(body).use { response ->
+            assertThrows(CloudFailure::class.java) { CloudResponses.read(response, finalOnly = true, onThinking = thoughts::add) {} }
+        }
+        assertEquals(listOf("Still checking"), thoughts)
+        http(event("response.completed", ",\"response\":${completed("").put("output", JSONArray().put(reasoning("No answer")))}")).use { response ->
+            assertThrows(CloudFailure::class.java) { CloudResponses.read(response, finalOnly = true, onThinking = {}) {} }
+        }
+    }
+
+    @Test fun thinkingHasItsOwnBoundedTextLimit() {
+        val final = completed().put("output", JSONArray().put(reasoning("x".repeat(24001))).put(message("Hello")))
+        http(final.toString(), "application/json").use { response ->
+            val failure = assertThrows(CloudFailure::class.java) { CloudResponses.read(response, finalOnly = true, onThinking = {}) {} }
+            assertEquals("thinking_too_long", failure.code)
+        }
+    }
+
     private fun message(text: String)=JSONObject().put("type","message").put("role","assistant").put("status","completed")
         .put("content",JSONArray().put(JSONObject().put("type","output_text").put("text",text)))
     private fun completed(text: String="Hello")=JSONObject().put("object","response").put("status","completed").put("error",JSONObject.NULL)

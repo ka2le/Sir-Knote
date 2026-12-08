@@ -1,17 +1,27 @@
 package dev.kalle.aichat
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -36,6 +46,32 @@ private val codeStyle = SpanStyle(fontFamily = MonoFace, fontSize = 14.sp, backg
 private val linkStyle = TextLinkStyles(style = SpanStyle(color = Mint, textDecoration = TextDecoration.Underline))
 
 private fun Node.children() = generateSequence(firstChild) { it.next }
+
+@Composable
+internal fun ThinkingBlock(text: String, streaming: Boolean, inspect: () -> Unit) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().clickable(role = Role.Button,
+            onClickLabel = if (expanded) "Hide thinking" else "Show thinking",
+            onClick = { inspect(); expanded = !expanded })
+            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(if (streaming) "Thinking…" else "Thoughts", color = Muted, style = Type.small)
+            Canvas(Modifier.size(12.dp)) {
+                val path = Path().apply {
+                    if (expanded) { moveTo(size.width * .2f, size.height * .35f); lineTo(size.width * .5f, size.height * .65f); lineTo(size.width * .8f, size.height * .35f) }
+                    else { moveTo(size.width * .35f, size.height * .2f); lineTo(size.width * .65f, size.height * .5f); lineTo(size.width * .35f, size.height * .8f) }
+                }
+                drawPath(path, Muted, style = Stroke(1.5.dp.toPx()))
+            }
+            if (streaming) CircularProgressIndicator(Modifier.size(12.dp), strokeWidth = 1.2.dp, color = Mint)
+        }
+        if (expanded) SelectionContainer {
+            ChatMessage(text, Modifier.fillMaxWidth().padding(start = 12.dp, bottom = 12.dp))
+        }
+    }
+}
 
 @Composable
 internal fun ChatMessage(source: String, modifier: Modifier = Modifier) {

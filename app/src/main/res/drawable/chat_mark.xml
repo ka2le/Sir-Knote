@@ -1,14 +1,14 @@
 <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="100dp" android:height="100dp"
     android:viewportWidth="100" android:viewportHeight="100">
     <clip-path android:pathData="M0,0H100V100H0Z"/>
-    <path android:fillColor="#101713" android:pathData="M0,0H100V100H0Z"/>
-    <path android:fillColor="#2C3831" android:pathData="M-6,0H4L50,96H44L-6,28Z"/>
-    <path android:fillColor="#2C3831" android:pathData="M106,0H96L50,96H56L106,28Z"/>
-    <path android:fillColor="#90EFAC" android:pathData="M4,0H96L50,96Z"/>
-    <path android:fillColor="#101713" android:pathData="M46.5,29L31,18Q27,16 27,20V38Q27,42 31,40Z"/>
-    <path android:fillColor="#101713" android:pathData="M53.5,29L69,18Q73,16 73,20V38Q73,42 69,40Z"/>
-    <path android:fillColor="#101713" android:pathData="M53.2,60A3.2,3.2 0,1 1,46.8,60A3.2,3.2 0,1 1,53.2,60Z"/>
-    <path android:fillColor="#101713" android:pathData="M53.2,75A3.2,3.2 0,1 1,46.8,75A3.2,3.2 0,1 1,53.2,75Z"/>
-    <path android:fillColor="#101713" android:strokeColor="#90EFAC" android:strokeWidth="2"
+    <path android:fillColor="#121315" android:pathData="M0,0H100V100H0Z"/>
+    <path android:fillColor="#383A40" android:pathData="M-6,0H4L50,96H44L-6,28Z"/>
+    <path android:fillColor="#383A40" android:pathData="M106,0H96L50,96H56L106,28Z"/>
+    <path android:fillColor="#A7BFAF" android:pathData="M4,0H96L50,96Z"/>
+    <path android:fillColor="#121315" android:pathData="M46.5,29L31,18Q27,16 27,20V38Q27,42 31,40Z"/>
+    <path android:fillColor="#121315" android:pathData="M53.5,29L69,18Q73,16 73,20V38Q73,42 69,40Z"/>
+    <path android:fillColor="#121315" android:pathData="M53.2,60A3.2,3.2 0,1 1,46.8,60A3.2,3.2 0,1 1,53.2,60Z"/>
+    <path android:fillColor="#121315" android:pathData="M53.2,75A3.2,3.2 0,1 1,46.8,75A3.2,3.2 0,1 1,53.2,75Z"/>
+    <path android:fillColor="#121315" android:strokeColor="#A7BFAF" android:strokeWidth="2"
         android:pathData="M47,21.5H53A3.5,3.5 0,0 1,56.5,25V33A3.5,3.5 0,0 1,53,36.5H47A3.5,3.5 0,0 1,43.5,33V25A3.5,3.5 0,0 1,47,21.5Z"/>
 </vector>

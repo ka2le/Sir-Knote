@@ -46,7 +46,7 @@ internal fun storageBox(text: String): StorageBox? =
 
 // Only an explicit selection enables a specialised list view.
 internal fun Note.effectiveKind(): String =
-    if (checklist && listKind in setOf("shopping", "store_order", "storage", TimestampedList.KIND, BooksWire.KIND, BookNotesWire.KIND)) listKind else "plain"
+    if (checklist && listKind in setOf("shopping", "store_order", "storage", TimestampedList.KIND, BooksWire.KIND, BookNotesWire.KIND, PodcastNotesWire.KIND)) listKind else "plain"
 
 internal fun Note.allowsAutoTag(synced: Boolean): Boolean =
     promptTemplate == null && effectiveKind() == "plain" && !(checklist && synced && tags.isNotEmpty())
@@ -81,10 +81,12 @@ internal fun Note.contextDocument() = org.json.JSONObject().put("id", id).put("t
     .put("items", org.json.JSONArray(items.mapIndexed { index, row -> org.json.JSONObject()
         .put("row", index + 1).put("text", row.text).put("checked", row.checked).apply {
             row.passage?.let { put("passage",it.json()) }
+            row.podcastPosition?.let { put("podcastPosition", it.json()) }
             if (row.timestamp != null || row.timestampDraft != null) put("datetime", TimestampedList.display(row))
             if (row.section) put("section", true).put("section_color", row.sectionColor ?: org.json.JSONObject.NULL).put("color_below", row.colorBelow)
         } }))
     .put("image_names", org.json.JSONArray(photos.map { it.name }))
+    .put("files", org.json.JSONArray(files.map { it.json() }))
 
 internal fun contextText(notes: List<Note>, exclude: String? = null): String {
     val attached = notes.filter { it.alwaysContext && it.hasContent && it.id != exclude }.sortedBy { it.id }

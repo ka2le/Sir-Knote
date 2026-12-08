@@ -48,16 +48,16 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-// The palette comes from the launcher icon: night-green cloth, charcoal lapels and the mint shirt front.
-internal val Night = Color(0xFF101713)
-internal val Panel = Color(0xFF151E19)
-internal val Pine = Color(0xFF1B2B22)
-internal val Line = Color(0xFF2C3831)
-internal val Rule = Color(0xFF1D2721)
-internal val Ink = Color(0xFFE8ECE4)
-internal val Muted = Color(0xFF919E95)
-internal val Faint = Color(0xFF5F6C64)
-internal val Mint = Color(0xFF90EFAC)
+// Neutral charcoal surfaces; the launcher's green survives only in small sage accents.
+internal val Night = Color(0xFF121315)
+internal val Panel = Color(0xFF1B1C1F)
+internal val Raised = Color(0xFF27292D)
+internal val Line = Color(0xFF383A40)
+internal val Rule = Color(0xFF24262A)
+internal val Ink = Color(0xFFECECEF)
+internal val Muted = Color(0xFFA6A8AD)
+internal val Faint = Color(0xFF8E9096)
+internal val Mint = Color(0xFFA7BFAF)
 internal val Danger = Color(0xFFFFB6AC)
 
 internal val SansFace = FontFamily(
@@ -104,12 +104,15 @@ private val shapes = Shapes(
 )
 
 private val scheme = darkColorScheme(
-    primary = Mint, onPrimary = Night, primaryContainer = Pine, onPrimaryContainer = Mint,
-    secondary = Mint, onSecondary = Night, secondaryContainer = Pine, onSecondaryContainer = Ink,
-    tertiary = Mint, onTertiary = Night, background = Night, onBackground = Ink,
-    surface = Panel, onSurface = Ink, surfaceVariant = Panel, onSurfaceVariant = Muted,
-    surfaceContainerLowest = Night, surfaceContainerLow = Night, surfaceContainer = Panel,
-    surfaceContainerHigh = Panel, surfaceContainerHighest = Pine,
+    primary = Ink, onPrimary = Night, primaryContainer = Raised, onPrimaryContainer = Ink,
+    secondary = Mint, onSecondary = Night, secondaryContainer = Raised, onSecondaryContainer = Ink,
+    tertiary = Muted, onTertiary = Night, tertiaryContainer = Raised, onTertiaryContainer = Ink,
+    background = Night, onBackground = Ink,
+    surface = Panel, onSurface = Ink, surfaceVariant = Raised, onSurfaceVariant = Muted,
+    surfaceDim = Night, surfaceBright = Raised, surfaceTint = Color.Transparent,
+    surfaceContainerLowest = Night, surfaceContainerLow = Panel, surfaceContainer = Panel,
+    surfaceContainerHigh = Raised, surfaceContainerHighest = Line,
+    inverseSurface = Ink, inverseOnSurface = Night, inversePrimary = Night,
     outline = Line, outlineVariant = Rule, error = Danger, onError = Night,
 )
 
@@ -125,13 +128,13 @@ internal fun Glyph(icon: Int, modifier: Modifier = Modifier.size(20.dp), color: 
     Icon(painterResource(icon), contentDescription = null, modifier = modifier, tint = color)
 }
 
-// Bare icons by default; the filled variant is a mint key for the one action that moves things forward.
+// Bare icons by default; the filled variant gives the primary action a neutral, high-contrast key.
 @Composable
 internal fun Tool(icon: Int, label: String, enabled: Boolean = true, filled: Boolean = false,
                   tint: Color = Muted, iconSize: Dp = 20.dp, action: () -> Unit) {
     Box(Modifier.size(48.dp).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        if (filled) Box(Modifier.size(40.dp).background(if (enabled) Mint else Line, Corner), contentAlignment = Alignment.Center) {
+        if (filled) Box(Modifier.size(40.dp).background(if (enabled) Ink else Line, Corner), contentAlignment = Alignment.Center) {
             Glyph(icon, Modifier.size(iconSize), color = if (enabled) Night else Muted)
         } else Glyph(icon, Modifier.size(iconSize), color = if (enabled) tint else tint.copy(alpha = .35f))
     }
@@ -200,7 +203,7 @@ internal fun PlainField(value: String, change: (String) -> Unit, hint: String, m
 
 @Composable
 internal fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, action: () -> Unit) {
-    Box(modifier.heightIn(min = 44.dp).clip(Corner).background(if (enabled) Mint else Line)
+    Box(modifier.heightIn(min = 44.dp).clip(Corner).background(if (enabled) Ink else Line)
         .clickable(enabled = enabled, role = Role.Button, onClick = action).padding(horizontal = 18.dp),
         contentAlignment = Alignment.Center) {
         Text(text, color = if (enabled) Night else Muted, style = Type.small.copy(fontWeight = FontWeight.SemiBold))
@@ -209,7 +212,8 @@ internal fun PrimaryButton(text: String, modifier: Modifier = Modifier, enabled:
 
 @Composable
 internal fun CreationKeys(enabled: Boolean, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
-    Row(modifier.alpha(if (enabled) 1f else .4f).shadow(14.dp, Corner).clip(Corner).background(Mint),
+    Row(modifier.alpha(if (enabled) 1f else .4f).shadow(6.dp, Corner).clip(Corner).background(Raised)
+        .border(.6.dp, Line, Corner),
         verticalAlignment = Alignment.CenterVertically, content = content)
 }
 
@@ -217,12 +221,12 @@ internal fun CreationKeys(enabled: Boolean, modifier: Modifier = Modifier, conte
 internal fun CreationKey(icon: Int, label: String, enabled: Boolean, size: Dp = 48.dp, action: () -> Unit) {
     Box(Modifier.size(size).clickable(enabled = enabled, role = Role.Button, onClick = action)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        Glyph(icon, Modifier.size(22.dp), Night)
+        Glyph(icon, Modifier.size(22.dp), Mint)
     }
 }
 
 @Composable
-internal fun QuietButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Mint,
+internal fun QuietButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, color: Color = Ink,
                          action: () -> Unit) {
     Box(modifier.heightIn(min = 44.dp).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = action)
         .padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {

@@ -18,6 +18,7 @@ internal data class CheckItem(
     val section: Boolean = false, val sectionColor: Long? = null, val colorBelow: Boolean = section,
     val passage: BookNotesWire.Passage? = null,
     val timestamp: Long? = null, val timestampDraft: String? = null,
+    val podcastPosition: PodcastNotesWire.Position? = null,
 )
 internal data class Photo(val id: String, val name: String)
 internal data class NoteTag(val name: String, val color: Long, val meaning: String = "",
@@ -25,7 +26,7 @@ internal data class NoteTag(val name: String, val color: Long, val meaning: Stri
                             val loose: Boolean = false) {
     val label get() = shorthand.ifBlank { name }
 }
-internal enum class NoteType(val label: String) { TEXT("Note"), LIST("List"), SYSTEM_PROMPT("System prompt"), BOOK("Book notes") }
+internal enum class NoteType(val label: String) { TEXT("Note"), LIST("List"), SYSTEM_PROMPT("System prompt"), BOOK("Book notes"), PODCAST("Podcast notes") }
 
 internal val starterTags = listOf(
     NoteTag("CrittersRobotsDragons", 0xFF91DBAD, "My board game CrittersRobotsDragons, its design, rules and development", "CRD"),
@@ -48,12 +49,14 @@ internal data class Note(
     val color: Long? = null,
     val overviewOrder: Long? = null,
     val readingBookId: String? = null,
+    val podcastId: String? = null,
     val summary: String = "", val summaryRevision: Long = -1,
     val autoTagEmpty: Boolean = false,
     val summaryManual: Boolean = false,
+    val files: List<NoteFile> = emptyList(),
 ) {
-    val noteType get() = if (listKind == BookNotesWire.KIND) NoteType.BOOK else if (promptTemplate != null) NoteType.SYSTEM_PROMPT else if (checklist) NoteType.LIST else NoteType.TEXT
-    val hasContent get() = title.isNotBlank() || body.isNotBlank() || items.any { it.section || it.text.isNotBlank() } || photos.isNotEmpty()
+    val noteType get() = if (listKind == BookNotesWire.KIND) NoteType.BOOK else if (listKind == PodcastNotesWire.KIND) NoteType.PODCAST else if (promptTemplate != null) NoteType.SYSTEM_PROMPT else if (checklist) NoteType.LIST else NoteType.TEXT
+    val hasContent get() = title.isNotBlank() || body.isNotBlank() || items.any { it.section || it.text.isNotBlank() } || photos.isNotEmpty() || files.isNotEmpty()
     // Existing suggestions stay settled across edits and prompt/model changes.
     // Revision markers also retain an empty result explicitly accepted or undone.
     val needsTags get() = hasContent && tags.isEmpty() && revision != taggedRevision
@@ -61,10 +64,11 @@ internal data class Note(
     val overviewSummary get() = summaryForOverview(summary)
     val heading get() = title.ifBlank {
         (if (checklist) items.firstOrNull { it.text.isNotBlank() }?.text else body.lineSequence().firstOrNull { it.isNotBlank() })
-            ?.shortHeading()?.takeIf { it.isNotBlank() } ?: if (checklist) "Untitled checklist" else "Untitled note"
+            ?.shortHeading()?.takeIf { it.isNotBlank() } ?: files.firstOrNull()?.name ?: if (checklist) "Untitled checklist" else "Untitled note"
     }
     fun matches(query: String) = query.isBlank() || sequenceOf(title, body, summary).plus(items.asSequence().map { it.text })
-        .plus(photos.asSequence().map { it.name }).plus(tags.asSequence()).any { it.contains(query.trim(), ignoreCase = true) }
+        .plus(photos.asSequence().map { it.name }).plus(files.asSequence().map { it.name }).plus(tags.asSequence())
+        .plus(sequenceOf(listTypeTag?.name.orEmpty())).any { it.contains(query.trim(), ignoreCase = true) }
 }
 
 private fun String.shortHeading(): String {
@@ -79,12 +83,15 @@ internal fun Note.encode() = JSONObject().apply {
     put("list", checklist); put("title", title); put("body", body)
     put("items", JSONArray(items.map { JSONObject().put("id", it.id).put("text", it.text).put("checked", it.checked)
         .put("section", it.section).put("sectionColor", it.sectionColor ?: JSONObject.NULL).put("colorBelow", it.colorBelow).put("passage", it.passage?.json() ?: JSONObject.NULL)
+        .put("podcastPosition", it.podcastPosition?.json() ?: JSONObject.NULL)
         .put("timestamp", it.timestamp ?: JSONObject.NULL).put("timestampDraft", it.timestampDraft ?: JSONObject.NULL) }))
     put("photos", JSONArray(photos.map { JSONObject().put("id", it.id).put("name", it.name) }))
+    put("files", JSONArray(files.map { it.json() }))
     put("autoTagEmpty", autoTagEmpty)
     put("tags", JSONArray(tags)); put("rev", revision); put("tagRev", taggedRevision); put("updated", updated)
     put("pinned", pinned); put("context", alwaysContext); put("kind", listKind); put("cards", cardView)
     put("readingBookId", readingBookId ?: JSONObject.NULL)
+    put("podcastId", podcastId ?: JSONObject.NULL)
     put("storeOrderId", storeOrderId ?: JSONObject.NULL)
     put("color", color ?: JSONObject.NULL)
     put("overviewOrder", overviewOrder ?: JSONObject.NULL)
@@ -101,18 +108,20 @@ internal fun decodeNote(id: String, json: String): Note {
             CheckItem(it.getString("id"), it.getString("text"), !section && it.getBoolean("checked"), section,
                 if (it.opt("sectionColor") is Number) it.getLong("sectionColor") else null, it.optBoolean("colorBelow"), it.optJSONObject("passage")?.let(BookNotesWire::passage),
                 timestamp = if (it.opt("timestamp") is Number) it.getLong("timestamp") else null,
-                timestampDraft = it.opt("timestampDraft") as? String)
+                timestampDraft = it.opt("timestampDraft") as? String,
+                podcastPosition = it.optJSONObject("podcastPosition")?.let(PodcastNotesWire::position))
         },
         j.getJSONArray("photos").mapObjects { Photo(it.getString("id"), it.getString("name")) },
         List(tags.length()) { tags.getString(it) }.toSet(), j.getLong("rev"), j.getLong("tagRev"), j.getLong("updated"),
         j.optBoolean("pinned"), j.optBoolean("context"),
-        j.optString("kind", "plain").takeIf { it in setOf("plain", "shopping", "store_order", "storage", TimestampedList.KIND, BooksWire.KIND, BookNotesWire.KIND) } ?: "plain", j.optBoolean("cards"),
+        j.optString("kind", "plain").takeIf { it in setOf("plain", "shopping", "store_order", "storage", TimestampedList.KIND, BooksWire.KIND, BookNotesWire.KIND, PodcastNotesWire.KIND) } ?: "plain", j.optBoolean("cards"),
         j.optString("storeOrderId").takeIf { j.opt("storeOrderId") is String && it.isNotBlank() },
         color = if (j.opt("color") is Number) j.getLong("color") else null,
         overviewOrder = if (j.opt("overviewOrder") is Number) j.getLong("overviewOrder") else null,
         readingBookId = j.optString("readingBookId").takeIf { j.opt("readingBookId") is String && it.isNotBlank() },
+        podcastId = j.opt("podcastId") as? String,
         summary = j.optString("summary", ""), summaryRevision = j.optLong("summaryRev", -1), autoTagEmpty = j.optBoolean("autoTagEmpty"),
-        summaryManual = j.optBoolean("summaryManual"))
+        summaryManual = j.optBoolean("summaryManual"), files = noteFiles(j.optJSONArray("files")))
 }
 
 // Derived suggestions do not change the content revision or the note's date, including linked notes.
@@ -206,11 +215,11 @@ internal class NoteStore(private val context: Context) : SQLiteOpenHelper(contex
                 if (note == null) db.delete("note", "id=?", arrayOf(id))
                 else {
                     // A queued ordinary edit accepted before Readwing linked this note must not erase its new identity/anchors.
-                    val linked = if(note.listKind != BookNotesWire.KIND) db.rawQuery("SELECT data FROM note WHERE id=?",arrayOf(id)).use {
-                        if(it.moveToFirst()) decodeNote(id,it.getString(0)).takeIf { n -> n.listKind==BookNotesWire.KIND } else null
+                    val linked = if(!isSourceNoteKind(note.listKind)) db.rawQuery("SELECT data FROM note WHERE id=?",arrayOf(id)).use {
+                        if(it.moveToFirst()) decodeNote(id,it.getString(0)).takeIf { n -> isSourceNoteKind(n.listKind) } else null
                     } else null
-                    val saved=if(linked==null) note else note.copy(checklist=true,listKind=BookNotesWire.KIND,
-                        readingBookId=linked.readingBookId,items=linked.items,revision=maxOf(note.revision,linked.revision)+1)
+                    val saved=if(linked==null) note else note.copy(checklist=true,listKind=linked.listKind,
+                        readingBookId=linked.readingBookId,podcastId=linked.podcastId,items=linked.items,revision=maxOf(note.revision,linked.revision)+1)
                     val before = db.rawQuery("SELECT data FROM note WHERE id=?", arrayOf(id)).use {
                         if (it.moveToFirst()) decodeNote(id, it.getString(0)) else null
                     }

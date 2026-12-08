@@ -44,7 +44,7 @@ internal class ModelLibrary(private val context: Context, private val scope: Cor
                     item.optBoolean("mtp", true), item.optString("draftUri").takeIf(String::isNotBlank)?.let(Uri::parse),
                     item.optString("draftName").takeIf(String::isNotBlank),
                     if (item.isNull("bundledMtp")) null else item.getBoolean("bundledMtp"),
-                    savedMtpDraftTokens(item.optInt("draftTokens", DEFAULT_MTP_DRAFT_TOKENS)))
+                    savedMtpDraftTokens(item.optInt("draftTokens", DEFAULT_MTP_DRAFT_TOKENS)), item.optBoolean("vision"))
             }
         }.getOrDefault(emptyList())
         val legacy = prefs.getString("uri", null)?.let { uri ->
@@ -63,7 +63,7 @@ internal class ModelLibrary(private val context: Context, private val scope: Cor
         }
         val array = JSONArray()
         paired.forEach { file -> array.put(JSONObject().put("uri", file.uri.toString()).put("name", file.name).put("gguf", file.gguf)
-            .put("mtp", file.mtp).put("bundledMtp", file.bundledMtp).put("draftTokens", file.draftTokens)
+            .put("mtp", file.mtp).put("bundledMtp", file.bundledMtp).put("draftTokens", file.draftTokens).put("vision", file.vision)
             .put("draftUri", file.draftUri?.toString().orEmpty()).put("draftName", file.draftName.orEmpty())) }
         check(prefs.edit().putString("modelLibrary", array.toString()).commit()) { "Cannot save model library." }
         mutable.update { it.copy(files = paired) }
