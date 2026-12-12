@@ -55,7 +55,7 @@ internal class ReadingNotesRepository private constructor(private val context: C
     fun call(method: String, input: Bundle): Bundle = transaction { db ->
         val book=requireNotNull(input.getString("book")); require(book.isNotBlank() && book.length <= 256)
         val title=input.getString("title","Book notes")
-        require(method in setOf("notesCandidates","notesRead","notesApply","notesLink","notesEnsure")) { "Unknown reading note operation" }
+        require(method in setOf("notesCandidates","notesRead","notesApply","notesApplyChecked","notesLink","notesEnsure")) { "Unknown reading note operation" }
         if(method == "notesCandidates") {
             val candidates=db.rawQuery("SELECT id,data FROM note",null).use { c -> buildList {
                 while(c.moveToNext()) {
@@ -78,20 +78,36 @@ internal class ReadingNotesRepository private constructor(private val context: C
             db.execSQL("INSERT OR REPLACE INTO reading_link(book,note) VALUES(?,?)",arrayOf(book,id))
         }
         if(method=="notesRead" && mapping(db,book)?.let { read(db,it) }==null) return@transaction Bundle().apply {
-            putInt("version",1); putString("title",title); putString("items","[]")
+            putInt("version",1); putBoolean("checkedText",true); putString("title",title); putString("items","[]")
         }
         var note=ensure(db,book,title)
-        if(method == "notesApply") {
+        var conflict = false
+        if(method == "notesApply" || method == "notesApplyChecked") {
             val token="$book:${requireNotNull(input.getString("token"))}"
             val seen=db.rawQuery("SELECT 1 FROM reading_receipt WHERE id=?",arrayOf(token)).use { it.moveToFirst() }
-            if(!seen) {
-                val rows=BookNotesWire.merge(note.entries(),BookNotesWire.decode(input.getString("before","[]")),BookNotesWire.decode(input.getString("after","[]")))
-                note=note.withEntries(rows).rebaseFiles(note).copy(revision=note.revision+1,updated=System.currentTimeMillis())
-                save(db,note); db.execSQL("INSERT INTO reading_receipt(id) VALUES(?)",arrayOf(token))
+            val rejected = "conflict:$token"
+            conflict = db.rawQuery("SELECT 1 FROM reading_receipt WHERE id=?",arrayOf(rejected)).use { it.moveToFirst() }
+            if(!seen && !conflict) {
+                val before = BookNotesWire.decode(input.getString("before","[]"))
+                val after = BookNotesWire.decode(input.getString("after","[]"))
+                val current = note.entries()
+                val old = before.associateBy { it.id }
+                val remote = current.associateBy { it.id }
+                conflict = method == "notesApplyChecked" && after.any { row ->
+                    val prior = old[row.id]
+                    (prior == null || prior.text != row.text) && remote[row.id]?.text != prior?.text
+                }
+                if (conflict) {
+                    db.execSQL("INSERT INTO reading_receipt(id) VALUES(?)",arrayOf(rejected))
+                } else {
+                    val rows=BookNotesWire.merge(current,before,after)
+                    note=note.withEntries(rows).rebaseFiles(note).copy(revision=note.revision+1,updated=System.currentTimeMillis())
+                    save(db,note); db.execSQL("INSERT INTO reading_receipt(id) VALUES(?)",arrayOf(token))
+                }
             }
         }
-        require(method in setOf("notesRead","notesApply","notesLink","notesEnsure")) { "Unknown reading note operation" }
-        Bundle().apply { putInt("version",1); putString("note",note.id); putString("title",note.heading); putString("items",BookNotesWire.encode(note.entries())) }
+        require(method in setOf("notesRead","notesApply","notesApplyChecked","notesLink","notesEnsure")) { "Unknown reading note operation" }
+        Bundle().apply { putInt("version",1); putBoolean("checkedText",true); putBoolean("conflict",conflict); putString("note",note.id); putString("title",note.heading); putString("items",BookNotesWire.encode(note.entries())) }
     }
     fun podcastCall(method: String, input: Bundle): Bundle = transaction { db ->
         require(method in setOf("notesRead", "notesApply", "notesEnsure", "notesClipStatus", "notesClipCommit")) { "Unknown podcast note operation" }
@@ -224,4 +240,9 @@ internal class ReadingNotesRepository private constructor(private val context: C
     }
 }
 internal fun Note.entries() = items.map { BookNotesWire.Entry(it.id,it.text,it.passage) }
-private fun Note.withEntries(rows: List<BookNotesWire.Entry>) = copy(items=rows.map { CheckItem(id=it.id,text=it.text,passage=it.passage) })
+private fun Note.withEntries(rows: List<BookNotesWire.Entry>): Note {
+    val existing = items.associateBy { it.id }
+    return copy(items = rows.map { row ->
+        (existing[row.id] ?: CheckItem(id=row.id)).copy(text=row.text,passage=row.passage)
+    })
+}

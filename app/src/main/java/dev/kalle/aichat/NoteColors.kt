@@ -51,7 +51,7 @@ internal fun ColorChoices(selected: Long?, subject: String, modifier: Modifier =
         choices.forEach { choice ->
             val active = selected == choice?.value
             Box(Modifier.size(48.dp).semantics {
-                contentDescription = if (choice == null) "No ${subject.lowercase()} color" else "$subject color ${choice.name}"
+                contentDescription = if (choice == null) ui("No @1 color", subject.lowercase()) else ui("@1 color @2", subject, choice.name.ui())
             }.selectable(active, role = Role.RadioButton) { change(choice?.value) }, contentAlignment = Alignment.Center) {
                 Box(Modifier.size(30.dp).border(if (active) 1.5.dp else .6.dp, if (active) Ink else Line, Corner),
                     contentAlignment = Alignment.Center) {

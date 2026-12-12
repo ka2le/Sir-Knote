@@ -53,14 +53,14 @@ internal fun PlaygroundScreen(vm: ChatViewModel, settings: () -> Unit, pickModel
     Column(Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = if (!detail) 20.dp else 4.dp, end = 4.dp, top = 4.dp),
             verticalAlignment = Alignment.CenterVertically) {
-            if (detail) Tool(R.drawable.ic_back, "Back to Playground", tint = Ink, action = back)
-            Text(if (diagnosticsOpen) "Battery diagnostics" else tool?.title ?: "Playground", Modifier.weight(1f).padding(start = if (detail) 4.dp else 0.dp),
+            if (detail) Tool(R.drawable.ic_back, "Back to Playground".ui(), tint = Ink, action = back)
+            Text(if (diagnosticsOpen) "Battery diagnostics".ui() else tool?.title?.ui() ?: "Playground".ui(), Modifier.weight(1f).padding(start = if (detail) 4.dp else 0.dp),
                 style = if (!detail) Type.display else Type.heading, color = Ink, maxLines = if (diagnosticsOpen) 2 else 1)
-            if (diagnosticsOpen) Tool(R.drawable.ic_copy, "Copy battery report") {
+            if (diagnosticsOpen) Tool(R.drawable.ic_copy, "Copy battery report".ui()) {
                 context.getSystemService(ClipboardManager::class.java).setPrimaryClip(
-                    ClipData.newPlainText("Battery diagnostics", vm.diagnostics.report(chat.model)))
-            } else Tool(R.drawable.ic_task, "Ask AI about ${tool?.title ?: "Playground"}") { task(ActionPage.Playground(tool)) }
-            Tool(R.drawable.ic_settings, "Settings", action = settings)
+                    ClipData.newPlainText("Battery diagnostics".ui(), vm.diagnostics.report(chat.model)))
+            } else if (ModelFeatures.PAGE_ACTIONS) Tool(R.drawable.ic_task, ui("Ask AI about @1", tool?.title?.ui() ?: "Playground".ui())) { task(ActionPage.Playground(tool)) }
+            Tool(R.drawable.ic_settings, "Settings".ui(), action = settings)
         }
         if (diagnosticsOpen) BatteryDiagnosticsScreen(vm.diagnostics)
         else if (tool == null) {
@@ -72,8 +72,8 @@ internal fun PlaygroundScreen(vm: ChatViewModel, settings: () -> Unit, pickModel
                         Text("%02d".format(index + 1), Modifier.width(40.dp).padding(top = 5.dp), color = entry.accent,
                             style = Type.number.copy(fontSize = 14.sp))
                         Column {
-                            Text(entry.title, color = Ink, style = Type.entry)
-                            Text(if (running == entry) "Running…" else entry.description, Modifier.padding(top = 4.dp),
+                            Text(entry.title.ui(), color = Ink, style = Type.entry)
+                            Text(if (running == entry) "Running…".ui() else entry.description.ui(), Modifier.padding(top = 4.dp),
                                 color = if (running == entry) Mint else Muted, style = Type.small)
                         }
                     }
@@ -84,8 +84,8 @@ internal fun PlaygroundScreen(vm: ChatViewModel, settings: () -> Unit, pickModel
                     Text("%02d".format(Experiment.entries.size + 1), Modifier.width(40.dp).padding(top = 5.dp),
                         color = Mint, style = Type.number.copy(fontSize = 14.sp))
                     Column {
-                        Text("Battery diagnostics", color = Ink, style = Type.entry)
-                        Text("AI work, Keep requests and background activity. Copy a report.", Modifier.padding(top = 4.dp),
+                        Text("Battery diagnostics".ui(), color = Ink, style = Type.entry)
+                        Text("AI work, Keep requests and background activity. Copy a report.".ui(), Modifier.padding(top = 4.dp),
                             color = Muted, style = Type.small)
                     }
                 }
@@ -96,7 +96,7 @@ internal fun PlaygroundScreen(vm: ChatViewModel, settings: () -> Unit, pickModel
                         color = Mint, style = Type.number.copy(fontSize = 14.sp))
                     Column {
                         Text("OneSend", color = Ink, style = Type.entry)
-                        Text("Split expenses. Link people. Send once.", Modifier.padding(top = 4.dp), color = Muted, style = Type.small)
+                        Text("Split expenses. Link people. Send once.".ui(), Modifier.padding(top = 4.dp), color = Muted, style = Type.small)
                     }
                 }
                 Hairline()
@@ -121,40 +121,40 @@ private fun ExperimentScreen(vm: ChatViewModel, tool: Experiment, running: Boole
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         OutlinedTextField(trial.input, { vm.experimentInput(tool, it) }, Modifier.fillMaxWidth(), readOnly = running,
-            label = { Text(tool.inputLabel) }, minLines = 3, maxLines = 7,
-            placeholder = if (tool == Experiment.CALCULATOR) { { Text("Type a request or paste one amount per line.") } } else null,
-            isError = tooLong, supportingText = if (tooLong) { { Text("Shorten the text to $PLAYGROUND_INPUT_LIMIT characters (${trial.input.length} entered).") } } else null)
+            label = { Text(tool.inputLabel.ui()) }, minLines = 3, maxLines = 7,
+            placeholder = if (tool == Experiment.CALCULATOR) { { Text("Type a request or paste one amount per line.".ui()) } } else null,
+            isError = tooLong, supportingText = if (tooLong) { { Text(ui("Shorten the text to @1 characters (@2 entered).", PLAYGROUND_INPUT_LIMIT, trial.input.length)) } } else null)
         if (trial.input.isBlank() || showPicker) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            if (trial.input.isBlank()) QuietButton("Try example", enabled = !running) { focus.clearFocus(); vm.workedExample(tool) }
-            if (showPicker) QuietButton("Use a note", enabled = !running) { picking = true }
+            if (trial.input.isBlank()) QuietButton("Try example".ui(), enabled = !running) { focus.clearFocus(); vm.workedExample(tool) }
+            if (showPicker) QuietButton("Use a note".ui(), enabled = !running) { picking = true }
         }
         if (running) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = Mint)
-                Text(ui.status, Modifier.weight(1f), color = Muted, style = Type.small)
-                QuietButton("Stop", action = vm::stop)
+                Text(ui.status.messageText(), Modifier.weight(1f), color = Muted, style = Type.small)
+                QuietButton("Stop".ui(), action = vm::stop)
             }
         } else if (direct != null && !tooLong) {
-            key(trial.input) { CalculationPreview(direct, trial.input) }
+            key(trial.input) { CalculationPreview(direct.copy(back = direct.back.messageText()), trial.input) }
         } else if (ui.model == null) {
-            PrimaryButton("Choose local model", enabled = !ui.busy, action = pickModel)
-        } else PrimaryButton(tool.runLabel, enabled = !ui.busy && !tooLong && trial.input.isNotBlank()) {
+            PrimaryButton("Choose local model".ui(), enabled = !ui.busy, action = pickModel)
+        } else PrimaryButton(tool.runLabel.ui(), enabled = !ui.busy && !tooLong && trial.input.isNotBlank()) {
             focus.clearFocus(); vm.runExperiment(tool)
         }
-        if (!running && ui.busy) Caps("Waiting for the current operation")
+        if (!running && ui.busy) Caps("Waiting for the current operation".ui())
         ui.error?.let { Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(it, Modifier.weight(1f), color = Danger)
-            Tool(R.drawable.ic_close, "Dismiss error", action = vm::clearError)
+            Text(it.messageText(), Modifier.weight(1f), color = Danger)
+            Tool(R.drawable.ic_close, "Dismiss error".ui(), action = vm::clearError)
         } }
-        trial.error?.let { Text(it, color = Danger) }
+        trial.error?.let { Text(it.messageText(), color = Danger) }
         trial.findings?.let { rows ->
             Hairline(Modifier.padding(vertical = 6.dp))
-            if (trial.exampleResult) Caps("Worked example", color = tool.accent)
+            if (trial.exampleResult) Caps("Worked example".ui(), color = tool.accent)
             key(trial.resultId) {
                 if (rows.isEmpty()) Text(when (tool) {
-                    Experiment.ACTIONS -> "No unfinished tasks found."
-                    Experiment.RECALL -> "No facts to quiz you on."
-                    else -> "No rule to test."
+                    Experiment.ACTIONS -> "No unfinished tasks found.".ui()
+                    Experiment.RECALL -> "No facts to quiz you on.".ui()
+                    else -> "No rule to test.".ui()
                 }, color = Muted)
                 else when (tool) {
                     Experiment.CALCULATOR -> CalculationPreview(rows.single(), trial.input)
@@ -181,18 +181,18 @@ private fun CalculationPreview(row: Finding, source: String) {
     Column(Modifier.fillMaxWidth().background(Panel, Corner).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(row.back, color = Ink)
-        if (row.front.isBlank()) Text("Add the missing detail above and suggest again.", color = Muted)
+        if (row.front.isBlank()) Text("Add the missing detail above and suggest again.".ui(), color = Muted)
         else {
             OutlinedTextField(expression, { expression = it; answer = null; error = null }, Modifier.fillMaxWidth(),
-                label = { Text("Expression") }, maxLines = 3)
+                label = { Text("Expression".ui()) }, maxLines = 3)
             val unused = remember(source, expression) { unusedNumbers(source, expression) }
-            if (unused.isNotEmpty()) Text("Check unused numbers from your text · " + unused.joinToString(", "), color = Experiment.ACTIONS.accent)
-            PrimaryButton("Calculate", enabled = expression.isNotBlank()) {
+            if (unused.isNotEmpty()) Text("Check unused numbers from your text · ".ui() + unused.joinToString(", "), color = Experiment.ACTIONS.accent)
+            PrimaryButton("Calculate".ui(), enabled = expression.isNotBlank()) {
                 try { answer = Arithmetic(expression).evaluate(); error = null }
                 catch (e: IllegalArgumentException) { error = e.message }
             }
-            error?.let { Text(it, color = Danger) }
-            answer?.let { SelectionContainer { Text(it, color = Mint, style = Type.title) } }
+            error?.let { Text(it.messageText(), color = Danger) }
+            answer?.let { SelectionContainer { Text(it.decimalDisplay(), color = Mint, style = Type.title) } }
         }
     }
 }
@@ -213,7 +213,7 @@ private fun ActionSelection(rows: List<Finding>, enabled: Boolean, saved: Boolea
             }
         }
     }
-    PrimaryButton(if (saved) "Open saved checklist" else "Save checklist (${selected.size})", enabled = enabled && (saved || selected.isNotEmpty())) {
+    PrimaryButton(if (saved) "Open saved checklist".ui() else ui("Save checklist (@1)", selected.size), enabled = enabled && (saved || selected.isNotEmpty())) {
         save(selected)
     }
 }
@@ -224,12 +224,12 @@ private fun RecallDeck(rows: List<Finding>) {
     var revealed by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().background(Panel, Corner).padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Caps("Card ${index + 1} of ${rows.size}", color = Experiment.RECALL.accent)
+        Caps(ui("Card @1 of @2", index + 1, rows.size), color = Experiment.RECALL.accent)
         Text(rows[index].front, color = Ink, style = Type.entry)
         if (revealed) Text(rows[index].back, color = Ink, style = Type.item)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            QuietButton("Previous", enabled = index > 0) { index--; revealed = false }
-            PrimaryButton(if (!revealed) "Reveal answer" else if (index == rows.lastIndex) "Start again" else "Next card") {
+            QuietButton("Previous".ui(), enabled = index > 0) { index--; revealed = false }
+            PrimaryButton(if (!revealed) "Reveal answer".ui() else if (index == rows.lastIndex) "Start again".ui() else "Next card".ui()) {
                 if (!revealed) revealed = true else { index = (index + 1) % rows.size; revealed = false }
             }
         }
@@ -243,7 +243,7 @@ private fun RuleCase(row: Finding) {
         .clickable { expanded = !expanded }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(row.front, color = Ink, style = Type.item)
         if (expanded) Text(row.back, color = Muted, style = Type.small)
-        Caps(if (expanded) "Hide ruling" else "Show ruling", color = Experiment.RULES.accent)
+        Caps(if (expanded) "Hide ruling".ui() else "Show ruling".ui(), color = Experiment.RULES.accent)
     }
 }
 
@@ -251,17 +251,17 @@ private fun RuleCase(row: Finding) {
 internal fun NoteSourcePicker(notes: List<Note>, dismiss: () -> Unit, use: (Note) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     val visible = remember(notes, query) { notes.filter { it.matches(query) && it.playgroundText().isNotBlank() } }
-    AlertDialog(onDismissRequest = dismiss, containerColor = Panel, title = { Text("Use a note") }, text = {
+    AlertDialog(onDismissRequest = dismiss, containerColor = Panel, title = { Text("Use a note".ui()) }, text = {
         Column {
-            PlainField(query, { query = it }, "Search notes", Modifier.fillMaxWidth())
-            if (visible.isEmpty()) Text("No matching notes", Modifier.padding(vertical = 14.dp), color = Muted, style = Type.small)
+            PlainField(query, { query = it }, "Search notes".ui(), Modifier.fillMaxWidth())
+            if (visible.isEmpty()) Text("No matching notes".ui(), Modifier.padding(vertical = 14.dp), color = Muted, style = Type.small)
             LazyColumn(Modifier.heightIn(max = 340.dp)) {
                 items(visible, key = { it.id }) { note ->
-                    Text(note.heading, Modifier.fillMaxWidth().clickable { use(note) }.padding(vertical = 14.dp), color = Ink,
+                    Text(note.displayHeading, Modifier.fillMaxWidth().clickable { use(note) }.padding(vertical = 14.dp), color = Ink,
                         style = Type.small.copy(fontSize = 15.5.sp), maxLines = 2)
                     Hairline(color = Rule)
                 }
             }
         }
-    }, confirmButton = { QuietButton("Cancel", color = Muted, action = dismiss) })
+    }, confirmButton = { QuietButton("Cancel".ui(), color = Muted, action = dismiss) })
 }

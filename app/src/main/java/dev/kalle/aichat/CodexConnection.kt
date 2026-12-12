@@ -28,7 +28,7 @@ internal fun CodexConnection(vm: ChatViewModel, dismiss: () -> Unit) {
     var browserError by remember { mutableStateOf("") }
     fun browse(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.onFailure {
-            browserError = "No browser available"; vm.cloud.cancelLogin()
+            browserError = "No browser available".ui(); vm.cloud.cancelLogin()
         }
     }
     fun login(client: String?) { vm.cloud.signIn(client, ::browse) }
@@ -39,42 +39,42 @@ internal fun CodexConnection(vm: ChatViewModel, dismiss: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 SheetTitle("Codex")
-                if (state.allowed) Caps("ChatGPT plan or credits", color = Mint)
+                if (state.allowed) Caps("ChatGPT plan or credits".ui(), color = Mint)
             }
             val free = !state.busy && !app.busy
             if (state.signingIn) {
-                Text(state.status, color = Mint, style = Type.small)
-                QuietButton("Cancel sign-in", action = vm.cloud::cancelLogin)
+                Text(state.status.messageText(), color = Mint, style = Type.small)
+                QuietButton("Cancel sign-in".ui(), action = vm.cloud::cancelLogin)
             } else {
-                PrimaryButton(if (state.allowed) "Reauthorize ChatGPT" else "Continue with ChatGPT", enabled = free) {
+                PrimaryButton(if (state.allowed) "Reauthorize ChatGPT".ui() else "Continue with ChatGPT".ui(), enabled = free) {
                     login(state.retryClient.ifBlank { state.active }.takeIf { it.isNotBlank() })
                 }
                 if (state.accounts.isNotEmpty()) {
-                    Caps("Accounts", Modifier.padding(top = 10.dp))
+                    Caps("Accounts".ui(), Modifier.padding(top = 10.dp))
                     state.accounts.forEach { account ->
                         Choice(account.label, account.client == state.active, free) { vm.cloud.select(account.client) }
                     }
-                    QuietButton("Add account or workspace", enabled = free) { login(null) }
+                    QuietButton("Add account or workspace".ui(), enabled = free) { login(null) }
                 }
                 if (state.allowed) {
                     Row(Modifier.heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Use Codex", Modifier.weight(1f), color = Ink, style = Type.small.copy(fontSize = 15.5.sp))
+                        Text("Use Codex".ui(), Modifier.weight(1f), color = Ink, style = Type.small.copy(fontSize = 15.5.sp))
                         Switch(enabled, { vm.setCodexEnabled(it) }, enabled = free && state.modelReady, colors = switchColors())
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Caps("Model", Modifier.weight(1f))
-                        QuietButton("Refresh", enabled = free) { vm.cloud.refreshModels() }
+                        Caps("Model".ui(), Modifier.weight(1f))
+                        QuietButton("Refresh".ui(), enabled = free) { vm.cloud.refreshModels() }
                     }
                     state.models.forEach { model ->
                         Choice(model.name, model.slug == state.model, free) { vm.cloud.model(model.slug) }
                     }
-                    QuietButton("Sign out", enabled = free, color = Danger) { if (enabled) vm.setCodexEnabled(false); vm.cloud.signOut() }
+                    QuietButton("Sign out".ui(), enabled = free, color = Danger) { if (enabled) vm.setCodexEnabled(false); vm.cloud.signOut() }
                 }
             }
-            if (state.busy) Text(state.status, color = Muted, style = Type.small)
-            if (state.error.isNotBlank()) Text(state.error, color = Danger, style = Type.small)
+            if (state.busy) Text(state.status.messageText(), color = Muted, style = Type.small)
+            if (state.error.isNotBlank()) Text(state.error.messageText(), color = Danger, style = Type.small)
             if (browserError.isNotBlank()) Text(browserError, color = Danger, style = Type.small)
-            QuietButton("Manage usage", color = Muted) { browse("https://chatgpt.com/settings/usage") }
+            QuietButton("Manage usage".ui(), color = Muted) { browse("https://chatgpt.com/settings/usage") }
         }
     }
 }

@@ -33,9 +33,9 @@ internal fun ChatAttachmentList(attachments: List<ChatAttachment>, modifier: Mod
                 Column(Modifier.weight(1f, fill = false).widthIn(max = if (attachment.needsVision) 120.dp else 172.dp)) {
                     Text(attachment.name, color = Ink, style = Type.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     if (attachment.mime == "application/pdf" || attachment.pages > 1)
-                        Text("${attachment.pages} pages", color = Muted, style = Type.tiny)
+                        Text(if (attachment.pages == 1) "1 page".ui() else ui("@1 pages", attachment.pages), color = Muted, style = Type.tiny)
                 }
-                if (remove != null) Tool(R.drawable.ic_close, "Remove ${attachment.name}", iconSize = 16.dp) { remove(attachment.id) }
+                if (remove != null) Tool(R.drawable.ic_close, ui("Remove @1", attachment.name), iconSize = 16.dp) { remove(attachment.id) }
             }
         } }
     }

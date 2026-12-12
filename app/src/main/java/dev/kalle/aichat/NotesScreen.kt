@@ -81,7 +81,7 @@ internal fun NotesScreen(controller: NotesController, hasModel: Boolean, setting
                 preview = { newer ->
                     val target = controller.swipeTarget(newer)
                     Column(Modifier.fillMaxSize().background(Night).padding(20.dp)) {
-                        Text(target?.heading ?: if (note.checklist) "New list" else "New note", style = Type.heading, color = Ink)
+                        Text(target?.displayHeading ?: if (note.checklist) "New list".ui() else "New note".ui(), style = Type.heading, color = Ink)
                         Spacer(Modifier.height(20.dp))
                         target?.let {
                             Text(if (it.checklist) it.items.joinToString("\n") { row -> "${if (row.checked) "☑" else "☐"}  ${row.text}" } else it.body,
@@ -134,33 +134,33 @@ private fun Overview(state: NotesUi, controller: NotesController, hasModel: Bool
     val canDiscover = visible.any { it.hasContent && it.allowsAutoTag(it.id in keepLinked) }
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = 20.dp, end = 4.dp, top = 4.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text("Notes", Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Switch to chat", onClick = chat)
+        Text("Notes".ui(), Modifier.weight(1f).clickable(role = Role.Button, onClickLabel = "Switch to chat".ui(), onClick = chat)
             .padding(vertical = 12.dp), style = Type.display, color = Ink)
         NotesActivityIndicator(pullHint?.let { NotesActivity(it) } ?: activity, Modifier.widthIn(max = 148.dp), repair)
-        if (state.undo?.overview == true) Tool(R.drawable.ic_undoall, "Undo", action = controller::undo)
-        if (state.redo?.overview == true) Tool(R.drawable.ic_redo, "Redo", action = controller::redo)
-        Tool(R.drawable.ic_task, "Ask AI about shown notes", enabled = state.ready) { task(ActionPage.Notes(visible.map { it.id })) }
+        if (state.undo?.overview == true) Tool(R.drawable.ic_undoall, "Undo".ui(), action = controller::undo)
+        if (state.redo?.overview == true) Tool(R.drawable.ic_redo, "Redo".ui(), action = controller::redo)
+        if (ModelFeatures.PAGE_ACTIONS) Tool(R.drawable.ic_task, "Ask AI about shown notes".ui(), enabled = state.ready) { task(ActionPage.Notes(visible.map { it.id })) }
         Box {
-            Tool(R.drawable.ic_more, "Notes options") { menu = true }
+            Tool(R.drawable.ic_more, "Notes options".ui()) { menu = true }
             Menu(menu, { menu = false }) {
-                if (!selecting) MenuAction("Select notes", enabled = state.ready && visible.isNotEmpty()) {
+                if (!selecting) MenuAction("Select notes".ui(), enabled = state.ready && visible.isNotEmpty()) {
                     overviewFocus.clearFocus(); overviewKeyboard?.hide()
                     menu = false; selecting = true; selectionNotice = false
                 }
-                DropdownMenuItem(text = { Text("Summaries only", style = Type.small, color = Ink) },
+                DropdownMenuItem(text = { Text("Summaries only".ui(), style = Type.small, color = Ink) },
                     onClick = { controller.showSummaries(!state.summariesOnly); menu = false },
                     modifier = Modifier.semantics { role = Role.Checkbox; toggleableState = ToggleableState(state.summariesOnly) },
                     trailingIcon = { Tick(state.summariesOnly, "", null, Modifier.size(24.dp)) })
                 MenuDivider()
-                MenuAction("Retag all notes") { menu = false; controller.retagAll() }
-                MenuAction("Import supplied shopping & storage lists") { menu = false; controller.importSamples() }
+                MenuAction("Retag all notes".ui()) { menu = false; controller.retagAll() }
+                MenuAction("Import supplied shopping & storage lists".ui()) { menu = false; controller.importSamples() }
             }
         }
-        Tool(R.drawable.ic_settings, "Settings", action = settings)
+        Tool(R.drawable.ic_settings, "Settings".ui(), action = settings)
     }
     SearchTags(query, { query = it; clearSelection() }, filterCatalog, filters, sort = state.sort, sortBy = controller::sortOverview,
         notes = state.notes, discover = if (!canDiscover) null else if (hasModel) ({ controller.discoverTags(visible.map { it.id }) }) else settings,
-        discoveryLabel = if (!hasModel) "Choose a model to find new tags" else if (state.discovering.isNotEmpty()) "Find new tags · ${state.discovering.size} pending" else "Find new tags in shown notes") {
+        discoveryLabel = if (!hasModel) "Choose a model to find new tags".ui() else if (state.discovering.isNotEmpty()) ui("Find new tags · @1 pending", state.discovering.size) else "Find new tags in shown notes".ui()) {
         filters = ArrayList(it); clearSelection()
     }
     if (selecting) {
@@ -177,7 +177,7 @@ private fun Overview(state: NotesUi, controller: NotesController, hasModel: Bool
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Glyph(R.drawable.ic_bowtie, Modifier.size(width = 34.dp, height = 19.dp), Mint.copy(alpha = .75f))
             Spacer(Modifier.height(16.dp))
-            Text(if (state.notes.isEmpty()) "Nothing written yet" else "Nothing matches",
+            Text(if (state.notes.isEmpty()) "Nothing written yet".ui() else "Nothing matches".ui(),
                 style = Type.small, color = Faint)
         } else OverviewGrid(visible, state, hasModel, controller, keepLinked, query, keepEntries, openKeep,
             selecting, selected.toSet()) { id ->
@@ -223,7 +223,7 @@ private fun OverviewGrid(visible: List<Note>, state: NotesUi, hasModel: Boolean,
             entries(pinned)
             if (pinned.isNotEmpty()) item(key = PinnedDividerKey, span = { GridItemSpan(maxLineSpan) }) {
                 val dropping = drag.source != null && drag.slot?.target == null
-                Box(Modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = "Pinned notes divider" }) {
+                Box(Modifier.fillMaxWidth().height(24.dp).semantics { contentDescription = "Pinned notes divider".ui() }) {
                     Hairline(Modifier.align(Alignment.Center).padding(horizontal = 4.dp), color = if (dropping) Mint else Line)
                 }
             }
@@ -249,36 +249,36 @@ private fun SelectionTags(catalog: List<NoteTag>, notes: List<Note>, cleared: Bo
     var query by remember { mutableStateOf("") }
     Column {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("${notes.size} selected", Modifier.weight(1f), style = Type.small, color = Ink)
+            Text(ui("@1 selected", notes.size), Modifier.weight(1f), style = Type.small, color = Ink)
             Box {
-                TextButton(onClick = { menu = true }, enabled = notes.isNotEmpty()) { Text("Tags", color = if (notes.isEmpty()) Faint else Mint) }
+                TextButton(onClick = { menu = true }, enabled = notes.isNotEmpty()) { Text("Tags".ui(), color = if (notes.isEmpty()) Faint else Mint) }
                 Menu(menu, { menu = false; query = "" }) {
-                    PlainField(query, { query = it }, "Find tag", Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp))
+                    PlainField(query, { query = it }, "Find tag".ui(), Modifier.widthIn(max = 260.dp).padding(horizontal = 12.dp))
                     catalog.filter { it.name.contains(query, true) }.forEach { tag ->
                         val count = notes.count { tag.name in it.tags }
                         Row(Modifier.widthIn(max = 300.dp).padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(tag.name, Modifier.weight(1f), style = Type.small, color = Color(tag.color))
                             if (count < notes.size) TextButton(onClick = { apply(tag.id, true); menu = false },
-                                modifier = Modifier.semantics { contentDescription = "Add ${tag.name} to ${notes.size} selected notes" }) { Text("Add", color = Mint) }
+                                modifier = Modifier.semantics { contentDescription = ui("Add @1 to @2 selected notes", tag.name, notes.size) }) { Text("Add".ui(), color = Mint) }
                             if (count > 0) TextButton(onClick = { apply(tag.id, false); menu = false },
-                                modifier = Modifier.semantics { contentDescription = "Remove ${tag.name} from ${notes.size} selected notes" }) { Text("Remove", color = Ink) }
+                                modifier = Modifier.semantics { contentDescription = ui("Remove @1 from @2 selected notes", tag.name, notes.size) }) { Text("Remove".ui(), color = Ink) }
                         }
                     }
-                    if (catalog.none { it.name.contains(query, true) }) Text("No matching tags", Modifier.padding(12.dp), style = Type.small, color = Muted)
+                    if (catalog.none { it.name.contains(query, true) }) Text("No matching tags".ui(), Modifier.padding(12.dp), style = Type.small, color = Muted)
                 }
             }
-            TextButton(onClick = done) { Text("Done", color = Mint) }
+            TextButton(onClick = done) { Text("Done".ui(), color = Mint) }
         }
-        if (cleared) Text("Selection updated for the changed view", Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = Type.small, color = Muted)
+        if (cleared) Text("Selection updated for the changed view".ui(), Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = Type.small, color = Muted)
     }
 }
 
 @Composable
 private fun CreateKeys(enabled: Boolean, modifier: Modifier, controller: NotesController, tagIds: Set<String>) {
     CreationKeys(enabled, modifier) {
-        CreationKey(R.drawable.ic_note, "New note", enabled) { controller.create(false, tagIds) }
+        CreationKey(R.drawable.ic_note, "New note".ui(), enabled) { controller.create(false, tagIds) }
         Box(Modifier.width(.8.dp).height(30.dp).background(Line))
-        CreationKey(R.drawable.ic_list, "New list", enabled) { controller.create(true, tagIds) }
+        CreationKey(R.drawable.ic_list, "New list".ui(), enabled) { controller.create(true, tagIds) }
     }
 }
 
@@ -294,22 +294,22 @@ private fun NoteEntry(note: Note, state: NotesUi, hasModel: Boolean, controller:
     Box {
     key(note.pinned) {
     NoteOverviewEntry(note, tile = true, ruled = ruled, summaryOnly = state.summariesOnly, modifier = Modifier.semantics {
-        if (!selecting) onLongClick("Note options") { showMenu(); true }
+        if (!selecting) onLongClick("Note options".ui()) { showMenu(); true }
         val group = state.notes.sortedOverview(state.sort).filter { it.pinned == note.pinned }
         val index = group.indexOfFirst { it.id == note.id }
         customActions = if (selecting) emptyList() else listOfNotNull(
-            group.getOrNull(index - 1)?.let { before -> CustomAccessibilityAction("Move earlier") {
+            group.getOrNull(index - 1)?.let { before -> CustomAccessibilityAction("Move earlier".ui()) {
                 controller.reorderOverview(note.id, OverviewDrop(before.id, false, note.pinned)); true } },
-            group.getOrNull(index + 1)?.let { after -> CustomAccessibilityAction("Move later") {
+            group.getOrNull(index + 1)?.let { after -> CustomAccessibilityAction("Move later".ui()) {
                 controller.reorderOverview(note.id, OverviewDrop(after.id, true, note.pinned)); true } })
     }.then(if (selecting) Modifier.border(if (selected) 1.dp else 0.dp,
         if (selected) Mint else Color.Transparent, Corner).toggleable(selected, role = Role.Checkbox) { select() }
-        else Modifier.clickable(onClickLabel = "Open note") {
+        else Modifier.clickable(onClickLabel = "Open note".ui()) {
             focus.clearFocus(); keyboard?.hide(); controller.open(note.id, query)
         }),
         indicators = {
             if (!state.summariesOnly) {
-                if (selecting) Tick(selected, "Select ${note.heading}", null, Modifier.size(24.dp))
+                if (selecting) Tick(selected, ui("Select @1", note.displayHeading), null, Modifier.size(24.dp))
                 if (note.alwaysContext) Glyph(R.drawable.ic_context, Modifier.padding(start = 10.dp, top = 4.dp).size(13.dp), Mint)
                 if (note.pinned) Glyph(R.drawable.ic_pin, Modifier.padding(start = 10.dp, top = 4.dp).size(13.dp), Mint)
                 if (keepLinked) KeepIndicator(keepEntry, Modifier.padding(start = 10.dp, top = 4.dp).size(13.dp), openKeep?.takeUnless { selecting })
@@ -319,7 +319,7 @@ private fun NoteEntry(note: Note, state: NotesUi, hasModel: Boolean, controller:
                 note.photos.take(2).forEach { PhotoImage(controller.image(it), it.name, Modifier.size(46.dp).clip(RoundedCornerShape(2.dp)), 112) }
             }
         }) {
-        if (selecting && state.summariesOnly) Tick(selected, "Select ${note.heading}", null, Modifier.size(24.dp))
+        if (selecting && state.summariesOnly) Tick(selected, ui("Select @1", note.displayHeading), null, Modifier.size(24.dp))
         FlowRow(Modifier.padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
             val filled = note.items.filter { !it.section && (it.text.isNotBlank() || note.files.any { f -> f.field == "item:${it.id}" }) }
@@ -328,26 +328,26 @@ private fun NoteEntry(note: Note, state: NotesUi, hasModel: Boolean, controller:
             note.displayTags(state.catalog).forEach { TagInline(it.label, Color(it.color)) }
             val failure = state.failed[note.id]
             when {
-                failure != null -> Text("TAGGING FAILED  ↻", Modifier.clip(RoundedCornerShape(2.dp))
-                    .clickable(enabled = hasModel, role = Role.Button, onClickLabel = "Retry tagging") { controller.retry(note.id) },
+                failure != null -> Text("TAGGING FAILED  ↻".ui(), Modifier.clip(RoundedCornerShape(2.dp))
+                    .clickable(enabled = hasModel, role = Role.Button, onClickLabel = "Retry tagging".ui()) { controller.retry(note.id) },
                     style = Type.meta, color = Danger)
-                state.tagging == note.id -> Text("TAGGING…", style = Type.meta, color = Mint)
+                state.tagging == note.id -> Text("TAGGING…".ui(), style = Type.meta, color = Mint)
             }
         }
     }
     }
     DropdownMenu(menu && !selecting, dismissMenu, shape = Corner, containerColor = Panel, tonalElevation = 0.dp,
         shadowElevation = 14.dp, border = BorderStroke(.6.dp, Line), properties = PopupProperties(focusable = !holding)) {
-        MenuAction(if (note.pinned) "Unpin" else "Pin") {
+        MenuAction(if (note.pinned) "Unpin".ui() else "Pin".ui()) {
             dismissMenu(); controller.metadata(note.id) { it.copy(pinned = !it.pinned) }
         }
-        MenuAction("Copy") {
+        MenuAction("Copy".ui()) {
             dismissMenu()
             context.getSystemService(ClipboardManager::class.java)
-                .setPrimaryClip(ClipData.newPlainText(note.heading, note.playgroundText()))
+                .setPrimaryClip(ClipData.newPlainText(note.displayHeading, note.playgroundText()))
         }
         MenuDivider()
-        MenuAction("Delete", color = Danger) { dismissMenu(); controller.delete(note.id) }
+        MenuAction("Delete".ui(), color = Danger) { dismissMenu(); controller.delete(note.id) }
     }
     }
 }
@@ -369,15 +369,15 @@ internal fun NoteOverviewEntry(note: Note, modifier: Modifier = Modifier, tile: 
             Offset(2.dp.toPx(), size.height - 8.dp.toPx()), 3.dp.toPx()) } }
         .then(modifier).padding(start = inset, end = inset, top = 14.dp, bottom = 13.dp)) {
         val filled = note.items.filter { !it.section && (it.text.isNotBlank() || note.files.any { f -> f.field == "item:${it.id}" }) }
-        val preview = if(note.listKind == PodcastNotesWire.KIND) note.podcastEntries().sortedWith(PodcastNotesWire.order).take(3).joinToString("  ·  ") { "${it.position.label} · ${it.text}" }
+        val preview = if(note.listKind == PodcastNotesWire.KIND) note.podcastEntries().sortedWith(PodcastNotesWire.order).take(3).joinToString("  ·  ") { "${it.position.displayLabel} · ${it.text}" }
         else if(note.listKind==BookNotesWire.KIND) note.orderedBookComments().take(3).joinToString("  ·  ") { row ->
-            (row.passage?.let { "p.${it.pageNumber?.toString() ?: "…"} · ${row.text.ifBlank { "“${it.quote}”" }}" } ?: row.text)
+            (row.passage?.let { ui("p.@1 · @2", it.pageNumber?.toString() ?: "…", row.text.ifBlank { "“${it.quote}”" }) } ?: row.text)
         } else if (note.checklist) filled.filter { !it.checked }.joinToString("  ·  ") { note.fieldWithFileNames("item:${it.id}").trim() }
             else note.fieldWithFileNames("body").trim()
         val heading = note.title
         val previewLines = (if (note.checklist && !isSourceNoteKind(note.listKind)) 3 else 4) + if (heading.isBlank()) 1 else 0
         if (summaryOnly) {
-            Text(note.overviewSummary.ifBlank { "No summary yet" }, style = Type.entry,
+            Text(note.overviewSummary.ifBlank { "No summary yet".ui() }, style = Type.entry,
                 color = if (note.summary.isBlank()) Muted else Ink)
         } else {
             Row(verticalAlignment = Alignment.Top) {

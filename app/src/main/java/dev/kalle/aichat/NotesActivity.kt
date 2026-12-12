@@ -57,14 +57,14 @@ internal fun NotesActivityIndicator(activity: NotesActivity?, modifier: Modifier
     var details by remember(activity) { mutableStateOf(false) }
     Box(modifier.heightIn(min = 48.dp).semantics { liveRegion = LiveRegionMode.Polite }, contentAlignment = Alignment.Center) {
         if (activity?.busy == true) CircularProgressIndicator(
-            Modifier.size(18.dp).semantics { contentDescription = activity.message }, color = Mint, strokeWidth = 1.5.dp)
+            Modifier.size(18.dp).semantics { contentDescription = activity.message.messageText() }, color = Mint, strokeWidth = 1.5.dp)
         else if (activity != null) Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(activity.message, Modifier.weight(1f, fill = false).then(if (activity.failed) Modifier.clickable(onClickLabel = "Error details") { details = true } else Modifier)
+            Text(activity.message.messageText(), Modifier.weight(1f, fill = false).then(if (activity.failed) Modifier.clickable(onClickLabel = "Error details".ui()) { details = true } else Modifier)
                 .padding(horizontal = 4.dp), style = Type.tiny, color = if (activity.failed) Danger else Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            if (activity.repair != null && repair != null) Tool(R.drawable.ic_open_link, activity.repair.label, tint = Danger) { repair(activity.repair) }
+            if (activity.repair != null && repair != null) Tool(R.drawable.ic_open_link, activity.repair.label.ui(), tint = Danger) { repair(activity.repair) }
         }
     }
     if (details && activity != null) AlertDialog(onDismissRequest = { details = false }, containerColor = Panel,
-        title = { Text(activity.message) }, text = { Text(activity.detail ?: activity.message) },
-        confirmButton = { QuietButton("Close") { details = false } })
+        title = { Text(activity.message.messageText()) }, text = { Text(activity.detail?.messageText() ?: activity.message.messageText()) },
+        confirmButton = { QuietButton("Close".ui()) { details = false } })
 }

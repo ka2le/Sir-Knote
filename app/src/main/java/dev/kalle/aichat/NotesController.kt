@@ -174,7 +174,7 @@ internal class NotesController(private val context: Context, private val scope: 
     fun focused(id: String) = mutable.update { if (it.focusNew == id) it.copy(focusNew = null) else it }
 
     fun useRuntime(selected: ModelFile?, busy: Boolean, allowPreparation: Boolean = true) {
-        if (selected != model || busy) stop?.stop()
+        if (selected != model || busy || !allowPreparation) stop?.stop()
         if (selected != model) mutable.update { it.copy(failed = emptyMap()) }
         model = selected
         chatBusy = busy
@@ -199,6 +199,7 @@ internal class NotesController(private val context: Context, private val scope: 
     fun create(list: Boolean, tagIds: Set<String> = emptySet()) {
         if (!mutable.value.ready) return
         leave()
+        stop?.stop()
         val inherited = mutable.value.catalog.filter { it.id in tagIds }.map { it.name }.toSet()
         val note = Note(checklist = list, items = if (list) listOf(CheckItem()) else emptyList(),
             tags = inherited)
@@ -211,7 +212,7 @@ internal class NotesController(private val context: Context, private val scope: 
         // Keep this note's history when reopening it, without exposing actions for another note.
         mutable.update { it.copy(history = it.history.forNote(id)) }
         browsing = mutable.value.notes.sortedByDescending { it.updated }.map { it.id }
-        if (mutable.value.tagging == id) stop?.stop()
+        stop?.stop() // Opening any note takes priority over background model work.
         mutable.update { it.copy(editor = id, focusNew = null, match = find(id)?.findMatch(query), returnTo = null) }
     }
     fun openBookNote(id: String, comment: String?) {
@@ -259,9 +260,17 @@ internal class NotesController(private val context: Context, private val scope: 
             listKind = "plain", storeOrderId = null, cardView = false) }
         mutable.update { it.copy(focusNew = id) }
     }
+    fun convertNoteType(id: String) {
+        val note = find(id) ?: return
+        if (!note.canConvert || id in mutable.value.importing) return
+        undoable(id, if (note.checklist) "Converted to note" else "Converted to list", placeFiles = true) {
+            it.convertNoteType()
+        }
+    }
     fun createChecklist(tasks: List<String>): String? {
         if (!mutable.value.ready || tasks.isEmpty()) return null
         leave()
+        stop?.stop()
         val note = Note(checklist = true, items = tasks.map { CheckItem(text = it) }, revision = 1)
         save(Save(NoteChange(note.id, note, session = versionSession)))
         mutable.update { it.copy(notes = listOf(note) + it.notes, editor = note.id, focusNew = null, history = NoteHistory()) }
@@ -270,6 +279,7 @@ internal class NotesController(private val context: Context, private val scope: 
     fun createText(text: String, title: String = ""): String? {
         if (!mutable.value.ready || text.isBlank()) return null
         leave()
+        stop?.stop()
         val note = Note(checklist = false, title = title, body = text, revision = 1)
         save(Save(NoteChange(note.id, note, session = versionSession)))
         mutable.update { it.copy(notes = listOf(note) + it.notes, editor = note.id, focusNew = null, history = NoteHistory()) }
@@ -610,7 +620,8 @@ internal class NotesController(private val context: Context, private val scope: 
         }.toSet()) }
         val selected = model ?: return
         val state = mutable.value
-        if (!state.ready || closed || chatBusy || !preparationAllowed || stop != null) return
+        if (!state.ready || closed || chatBusy || !preparationAllowed || stop != null ||
+            (state.editor != null && forcedTag == null)) return
         val note = state.notes.sortedByDescending { it.id == forcedTag }.firstOrNull {
             canPrepare(it) && (it.id != state.editor || it.id == forcedTag) && it.id !in state.failed && it.id !in state.importing
         } ?: return
@@ -627,7 +638,8 @@ internal class NotesController(private val context: Context, private val scope: 
                 if (forcedTag != note.id) delay(PREPARATION_SETTLE_MS)
                 request.check()
                 val current = find(note.id)
-                if (closed || chatBusy || !preparationAllowed || selected != model || current?.revision != note.revision ||
+                if (closed || chatBusy || !preparationAllowed || (mutable.value.editor != null && forcedTag == null) ||
+                    selected != model || current?.revision != note.revision ||
                     !canPrepare(current) || (mutable.value.editor == note.id && forcedTag != note.id)) return@launch
                 val grammar = if (selected.gguf) noteSuggestionsGrammar(state.catalog,batch.byId.keys.toList()) else null
                 suspend fun classify(payload: String, reason: String = "changed note or pending backlog") = inference.generate(selected, emptyList(), payload, request,

@@ -43,7 +43,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal fun versionDate(time: Long): String = SimpleDateFormat("d MMM yyyy · HH:mm:ss", Locale.getDefault()).format(Date(time))
+internal fun versionDate(time: Long): String = SimpleDateFormat("d MMM yyyy · HH:mm:ss", AppLanguage.locale).format(Date(time))
 
 // Keep exact stored values in the comparison, but display metadata as the note editor does.
 @Composable
@@ -54,19 +54,20 @@ private fun VersionTextLine(line: VersionLine, notes: List<Note>, showMarker: Bo
         ?.substringAfter("Section colour: ")?.substringBefore(" ·")?.toLongOrNull()
     val swatch = noteColour ?: sectionColour
     val label = when {
-        noteColour != null -> "Note colour: ${versionColourName(noteColour)}"
-        line.field == VersionField.SECTION_COLOUR -> "Section colour: ${sectionColour?.let(::versionColourName) ?: "Default"}" +
-            if (line.text.endsWith("true")) " · Rows below" else " · Section only"
-        line.field == VersionField.STORE_ORDER -> "Store order: ${notes.find { it.id == line.text.substringAfter("Store order: ") }?.heading ?: "Unavailable list"}"
-        line.field == VersionField.KIND && line.text == "Note · plain" -> "Note"
-        line.field == VersionField.KIND && line.text == "List · plain" -> "General list"
-        line.field == VersionField.KIND && line.text == "List · shopping" -> "Shopping list"
-        line.field == VersionField.KIND && line.text == "List · store_order" -> "Store-order list"
-        line.field == VersionField.KIND && line.text == "List · storage" -> "Storage list"
-        line.field == VersionField.KIND && line.text == "List · ${BooksWire.KIND}" -> "Books"
-        line.field == VersionField.KIND && line.text == "List · ${BookNotesWire.KIND}" -> "Book notes"
-        line.field == VersionField.KIND && line.text == "List · ${PodcastNotesWire.KIND}" -> "Podcast notes"
-        line.field == VersionField.FLAGS -> line.text.replace("true", "Yes").replace("false", "No").replace("AI context", "Always in AI context")
+        noteColour != null -> ui("Note colour: @1", versionColourName(noteColour))
+        line.field == VersionField.SECTION_COLOUR -> ui("Section colour: @1", sectionColour?.let(::versionColourName) ?: "Default".ui()) +
+            if (line.text.endsWith("true")) " · Rows below".ui() else " · Section only".ui()
+        line.field == VersionField.STORE_ORDER -> ui("Store order: @1", notes.find { it.id == line.text.substringAfter("Store order: ") }?.displayHeading ?: "Unavailable list".ui())
+        line.field == VersionField.KIND && line.text == "Note · plain" -> "Note".ui()
+        line.field == VersionField.KIND && line.text == "List · plain" -> "General list".ui()
+        line.field == VersionField.KIND && line.text == "List · shopping" -> "Shopping list".ui()
+        line.field == VersionField.KIND && line.text == "List · store_order" -> "Store-order list".ui()
+        line.field == VersionField.KIND && line.text == "List · storage" -> "Storage list".ui()
+        line.field == VersionField.KIND && line.text == "List · ${BooksWire.KIND}" -> "Books".ui()
+        line.field == VersionField.KIND && line.text == "List · ${BookNotesWire.KIND}" -> "Book notes".ui()
+        line.field == VersionField.KIND && line.text == "List · ${PodcastNotesWire.KIND}" -> "Podcast notes".ui()
+        line.field == VersionField.KIND && line.text == "List · ${TimestampedList.KIND}" -> "Time stamped".ui()
+        line.field == VersionField.FLAGS -> line.text.replace("true", "Yes".ui()).replace("false", "No".ui()).replace("AI context".ui(), "Always in AI context".ui())
         else -> line.text
     }
     Row(Modifier.fillMaxWidth().background(if (line.change == 0) Night else colour.copy(alpha = .08f))
@@ -81,19 +82,19 @@ private fun VersionTextLine(line: VersionLine, notes: List<Note>, showMarker: Bo
 private fun versionColourName(colour: Long): String {
     val hsv = FloatArray(3)
     android.graphics.Color.colorToHSV(colour.toInt(), hsv)
-    if (hsv[2] < .15f) return "Black"
-    if (hsv[1] < .12f) return if (hsv[2] > .9f) "White" else "Grey"
+    if (hsv[2] < .15f) return "Black".ui()
+    if (hsv[1] < .12f) return if (hsv[2] > .9f) "White".ui() else "Grey".ui()
     val hue = when {
-        hsv[0] < 15 || hsv[0] >= 345 -> "red"
-        hsv[0] < 45 -> "orange"
-        hsv[0] < 75 -> "yellow"
-        hsv[0] < 165 -> "green"
-        hsv[0] < 195 -> "teal"
-        hsv[0] < 255 -> "blue"
-        hsv[0] < 285 -> "purple"
-        else -> "pink"
+        hsv[0] < 15 || hsv[0] >= 345 -> "red".ui()
+        hsv[0] < 45 -> "orange".ui()
+        hsv[0] < 75 -> "yellow".ui()
+        hsv[0] < 165 -> "green".ui()
+        hsv[0] < 195 -> "teal".ui()
+        hsv[0] < 255 -> "blue".ui()
+        hsv[0] < 285 -> "purple".ui()
+        else -> "pink".ui()
     }
-    return when { hsv[2] < .5f -> "Dark $hue"; hsv[1] < .45f -> "Light $hue"; else -> hue.replaceFirstChar { it.uppercase() } }
+    return when { hsv[2] < .5f -> ui("Dark @1", hue); hsv[1] < .45f -> ui("Light @1", hue); else -> hue.replaceFirstChar { it.uppercase() } }
 }
 
 @Composable
@@ -123,9 +124,9 @@ internal fun NoteVersionScreen(id: String, controller: NotesController, dismiss:
                 selected = versions?.firstOrNull()?.id
                 initializedSelection = true
             }
-        } catch (e: TimeoutCancellationException) { error = "Could not load history: notes are still waiting to save." }
+        } catch (e: TimeoutCancellationException) { error = "Could not load history: notes are still waiting to save.".ui() }
         catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = "Could not load history: ${e.localizedMessage}" }
+        catch (e: Exception) { error = ui("Could not load history: @1", e.localizedMessage) }
     }
     Dialog(onDismissRequest = leave, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
@@ -133,31 +134,31 @@ internal fun NoteVersionScreen(id: String, controller: NotesController, dismiss:
         BackHandler { if (choosingComparison) choosingComparison = false else leave() }
         Column(Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
             Row(Modifier.fillMaxWidth().zIndex(1f).background(Night).heightIn(min = 56.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tool(R.drawable.ic_back, "Return to note", tint = Ink, action = leave)
+                Tool(R.drawable.ic_back, "Return to note".ui(), tint = Ink, action = leave)
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                    Text("History", style = Type.heading, color = Ink)
+                    Text("History".ui(), style = Type.heading, color = Ink)
                     note?.let { Text(it.heading, style = Type.small, color = Muted) }
                 }
                 if (state.undo?.label == "Summary edited" && state.undo?.afterIds == setOf(id))
-                    Tool(R.drawable.ic_undoall, "Undo summary edit", tint = Mint) { clearEditing(); controller.undo() }
+                    Tool(R.drawable.ic_undoall, "Undo summary edit".ui(), tint = Mint) { clearEditing(); controller.undo() }
                 if (state.redo?.label == "Summary edited" && state.redo?.afterIds == setOf(id))
-                    Tool(R.drawable.ic_redo, "Redo summary edit", tint = Mint) { clearEditing(); controller.redo() }
+                    Tool(R.drawable.ic_redo, "Redo summary edit".ui(), tint = Mint) { clearEditing(); controller.redo() }
             }
             Hairline()
-            error?.let { Notice(it, Danger, action = "Retry", onAction = { retry++ }) }
+            error?.let { Notice(it, Danger, action = "Retry".ui(), onAction = { retry++ }) }
             if (versions == null && error == null) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(Modifier.size(22.dp), color = Mint, strokeWidth = 1.5.dp)
             } else LazyColumn(Modifier.fillMaxSize().clipToBounds().then(if (choosingComparison) Modifier.selectableGroup() else Modifier), state = list, contentPadding = PaddingValues(bottom = 32.dp)) {
                 note?.let { current -> item(key = "summary") {
                     Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
-                        Text("AI summary", style = Type.meta, color = Muted)
-                        NoteField(current.summary, "Add a summary…", { controller.editSummary(id, it) }, Type.body.copy(color = Ink),
+                        Text("AI summary".ui(), style = Type.meta, color = Muted)
+                        NoteField(current.summary, "Add a summary…".ui(), { controller.editSummary(id, it) }, Type.body.copy(color = Ink),
                             Modifier.fillMaxWidth().padding(top = 8.dp), ruled = true)
                     }
                     Hairline()
                 } }
                 if (versions.isNullOrEmpty()) item {
-                    Text("History starts with the next saved change.", Modifier.padding(20.dp), style = Type.small, color = Muted)
+                    Text("History starts with the next saved change.".ui(), Modifier.padding(20.dp), style = Type.small, color = Muted)
                 }
                 itemsIndexed(versions.orEmpty(), key = { _, version -> version.id }) { index, version ->
                     val expanded = selected == version.id
@@ -171,21 +172,21 @@ internal fun NoteVersionScreen(id: String, controller: NotesController, dismiss:
                         scope.launch { list.animateScrollToItem(sourceIndex + if (note == null) 0 else 1) }
                     }
                     val rowAction = if (eligible) Modifier.selectable(version.id == (compare ?: currentBaseline), role = Role.RadioButton, onClick = chooseVersion)
-                        else Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Hide saved changes" else "Show saved changes") {
+                        else Modifier.clickable(role = Role.Button, onClickLabel = if (expanded) "Hide saved changes".ui() else "Show saved changes".ui()) {
                             clearEditing(); selected = if (expanded) null else version.id; compare = null; choosingComparison = false; showFullVersion = false
                         }
                     Column {
                         Row(Modifier.fillMaxWidth().semantics {
                             stateDescription = when {
-                                eligible && version.id == (compare ?: currentBaseline) -> "Comparison version"
-                                expanded -> "Expanded"
-                                else -> "Collapsed"
+                                eligible && version.id == (compare ?: currentBaseline) -> "Comparison version".ui()
+                                expanded -> "Expanded".ui()
+                                else -> "Collapsed".ui()
                             }
                         }.then(rowAction).heightIn(min = 56.dp).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
                                 Text(versionDate(version.savedAt), style = Type.meta, color = if (expanded) Mint else Ink)
-                                if (older.isEmpty() || version.note.heading != note?.heading)
-                                    Text(if (older.isEmpty()) "First saved version" else version.note.heading,
+                                if (older.isEmpty() || version.note.displayHeading != note?.displayHeading)
+                                    Text(if (older.isEmpty()) "First saved version".ui() else version.note.displayHeading,
                                         style = Type.small, color = Muted)
                             }
                             if (eligible) RadioButton(version.id == (compare ?: currentBaseline), onClick = null)
@@ -194,23 +195,23 @@ internal fun NoteVersionScreen(id: String, controller: NotesController, dismiss:
                         if (expanded) {
                             if (choosingComparison) {
                                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    Text("Choose an earlier version", Modifier.weight(1f), style = Type.small, color = Mint)
-                                    QuietButton("Cancel", color = Muted) { choosingComparison = false }
+                                    Text("Choose an earlier version".ui(), Modifier.weight(1f), style = Type.small, color = Mint)
+                                    QuietButton("Cancel".ui(), color = Muted) { choosingComparison = false }
                                 }
                             } else if (baseline != null && !showFullVersion) {
-                                if (older.size == 1) Text("Compared with ${versionDate(baseline.savedAt)}",
+                                if (older.size == 1) Text(ui("Compared with @1", versionDate(baseline.savedAt)),
                                     Modifier.padding(start = 20.dp, end = 20.dp, bottom = 12.dp), style = Type.small, color = Muted)
-                                else QuietButton("Compared with ${versionDate(baseline.savedAt)}",
-                                    Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp).semantics { stateDescription = "Change comparison version" }, color = Muted) {
+                                else QuietButton(ui("Compared with @1", versionDate(baseline.savedAt)),
+                                    Modifier.padding(start = 8.dp, end = 8.dp, bottom = 12.dp).semantics { stateDescription = "Change comparison version".ui() }, color = Muted) {
                                     clearEditing(); choosingComparison = true
                                 }
                             }
-                            val diff = remember(version.note, baseline?.note, showFullVersion) {
+                            val diff = remember(version.note, baseline?.note, showFullVersion, AppLanguage.locale) {
                                 if (baseline == null || showFullVersion) version.note.versionLines()
                                 else versionDiff(baseline.note.versionLines(), version.note.versionLines())
                             }
                             if (!choosingComparison && baseline != null) {
-                                QuietButton(if (showFullVersion) "Show changes" else "Show full version",
+                                QuietButton(if (showFullVersion) "Show changes".ui() else "Show full version".ui(),
                                     Modifier.padding(start = 8.dp, bottom = 8.dp), color = Muted) {
                                     clearEditing(); showFullVersion = !showFullVersion
                                 }
@@ -223,7 +224,7 @@ internal fun NoteVersionScreen(id: String, controller: NotesController, dismiss:
                                             it in diff.indices && (diff[it].change != 0 || diff[it].field == null)
                                         } }.toSet()
                                     if (visible.isEmpty() && version.note.photos == baseline?.note?.photos)
-                                        Text("No visible changes in this comparison.", Modifier.padding(4.dp), style = Type.small, color = Muted)
+                                        Text("No visible changes in this comparison.".ui(), Modifier.padding(4.dp), style = Type.small, color = Muted)
                                     var previous = -1
                                     diff.forEachIndexed { index, line -> if (index in visible) {
                                         if (index > previous + 1) Text("…", Modifier.padding(start = 24.dp), style = Type.small, color = Muted)

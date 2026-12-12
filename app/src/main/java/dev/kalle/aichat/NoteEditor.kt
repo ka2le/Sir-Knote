@@ -102,7 +102,7 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
     val focus = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val context = LocalContext.current
-    val copy = { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(note.heading, note.playgroundText())) }
+    val copy = { context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText(note.displayHeading, note.playgroundText())) }
     val kind = note.effectiveKind()
     val storage = kind == "storage"
     val bookNotes = isSourceNoteKind(kind)
@@ -122,67 +122,73 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
 
     // Header: back, then only what this kind of note needs. A list's natural sort lives here, not in the menu.
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tool(R.drawable.ic_back, "Save and return to notes", tint = Ink, action = leave)
+        Tool(R.drawable.ic_back, "Save and return to notes".ui(), tint = Ink, action = leave)
         when (kind) {
-            "shopping" -> Tool(R.drawable.ic_sort, "Sort with AI", enabled = note.items.count { !it.section && !it.checked } > 1 && !busy) {
+            "shopping" -> Tool(R.drawable.ic_sort, "Sort with AI".ui(), enabled = note.items.count { !it.section && !it.checked } > 1 && !busy) {
                 focus.clearFocus(); task(true)
             }
-            "storage" -> Tool(R.drawable.ic_sort, "Sort by box number", enabled = note.items.count { !it.section } > 1) {
+            "storage" -> Tool(R.drawable.ic_sort, "Sort by box number".ui(), enabled = note.items.count { !it.section } > 1) {
                 focus.clearFocus(); controller.sort(note.id, "number")
             }
             TimestampedList.KIND -> TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-                tooltip = { PlainTooltip { Text(if (note.items.count { !it.section } > 1) "Sort oldest first" else "Add two entries to sort") } },
+                tooltip = { PlainTooltip { Text(if (note.items.count { !it.section } > 1) "Sort oldest first".ui() else "Add two entries to sort".ui()) } },
                 state = rememberTooltipState()) {
-                Tool(R.drawable.ic_sort, "Sort oldest first", enabled = note.items.count { !it.section } > 1) {
+                Tool(R.drawable.ic_sort, "Sort oldest first".ui(), enabled = note.items.count { !it.section } > 1) {
                     focus.clearFocus(); controller.sort(note.id, "time")
                 }
             }
         }
 
-        NotesActivityIndicator(if (sorting) NotesActivity("Sorting list", busy = true) else pullHint?.let { NotesActivity(it) } ?: activity,
+        NotesActivityIndicator(if (sorting) NotesActivity("Sorting list".ui(), busy = true) else pullHint?.let { NotesActivity(it) } ?: activity,
             Modifier.weight(1f), repair)
-        Tool(R.drawable.ic_copy, "Copy note", action = copy)
+        Tool(R.drawable.ic_copy, "Copy note".ui(), action = copy)
         if (note.id in state.importing) Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) {
             CircularProgressIndicator(Modifier.size(18.dp), color = Mint, strokeWidth = 1.5.dp)
         } else FileUploadButton(beforePick = { fileInsertion = fileEditor?.insertion; focus.clearFocus() },
             upload = { controller.attachFiles(note.id, it, fileInsertion) })
-        Tool(R.drawable.ic_task, "Ask AI about this note") { task(false) }
+        if (ModelFeatures.PAGE_ACTIONS) Tool(R.drawable.ic_task, "Ask AI about this note".ui()) { task(false) }
         Box {
-            Tool(R.drawable.ic_more, "Note options") { menu = true }
+            Tool(R.drawable.ic_more, "Note options".ui()) { menu = true }
             Menu(menu, { menu = false }) {
-                if (indexSections.isNotEmpty()) MenuAction("Sections") { menu = false; sections = true }
+                if (note.canConvert && note.id !in state.importing) {
+                    MenuAction(if (note.checklist) "Convert to note".ui() else "Convert to list".ui()) {
+                        menu = false; focus.clearFocus(); controller.convertNoteType(note.id)
+                    }
+                    MenuDivider()
+                }
+                if (indexSections.isNotEmpty()) MenuAction("Sections".ui()) { menu = false; sections = true }
                 if (note.checklist && !isSourceNoteKind(kind)) {
-                    if (note.items.any { !it.section && it.checked }) MenuAction("Uncheck all") {
+                    if (note.items.any { !it.section && it.checked }) MenuAction("Uncheck all".ui()) {
                         menu = false; focus.clearFocus(); controller.undoable(note.id, "All items unchecked") { n -> n.copy(items = n.items.map { it.copy(checked = false) }) }
                     }
-                    MenuAction("Delete all checked", enabled = note.items.any { !it.section && it.checked }, color = Danger) {
+                    MenuAction("Delete all checked".ui(), enabled = note.items.any { !it.section && it.checked }, color = Danger) {
                         menu = false; focus.clearFocus(); controller.undoable(note.id, "Checked items deleted") { n ->
                             n.copy(items = n.items.filter { it.section || !it.checked })
                         }
                     }
-                    if (note.items.any { !it.section && !it.checked }) MenuAction("Check all") {
+                    if (note.items.any { !it.section && !it.checked }) MenuAction("Check all".ui()) {
                         menu = false; focus.clearFocus(); controller.undoable(note.id, "All items checked") { n -> n.copy(items = n.items.map { if (it.section) it else it.copy(checked = true) }) }
                     }
                     MenuDivider()
                 }
-                MenuAction(if (note.pinned) "Unpin" else "Pin") {
+                MenuAction(if (note.pinned) "Unpin".ui() else "Pin".ui()) {
                     menu = false; controller.metadata(note.id) { it.copy(pinned = !it.pinned) }
                 }
-                MenuAction(if (note.alwaysContext) "Stop using as AI context" else "Use as AI context") {
+                MenuAction(if (note.alwaysContext) "Stop using as AI context".ui() else "Use as AI context".ui()) {
                     menu = false; controller.metadata(note.id) { it.copy(alwaysContext = !it.alwaysContext) }
                 }
-                if (syncToKeep != null) MenuAction(if (keepLinked) "Google Keep" else "Sync to Google Keep", enabled = note.hasContent) {
+                if (syncToKeep != null) MenuAction(if (keepLinked) "Google Keep" else "Sync to Google Keep".ui(), enabled = note.hasContent) {
                     menu = false; focus.clearFocus(); syncToKeep()
                 }
                 MenuDivider()
-                MenuAction("History") {
+                MenuAction("History".ui()) {
                     menu = false; focus.clearFocus(); keyboard?.hide(); controller.checkpointVersions(); versions = true
                 }
-                MenuAction("Delete", color = Danger) { menu = false; focus.clearFocus(); controller.delete(note.id) }
+                MenuAction("Delete".ui(), color = Danger) { menu = false; focus.clearFocus(); controller.delete(note.id) }
             }
             Menu(sections && indexSections.isNotEmpty(), { sections = false }) {
                 indexSections.forEachIndexed { index, section ->
-                    val name = section.text.ifBlank { "Untitled section" }
+                    val name = section.text.ifBlank { "Untitled section".ui() }
                     val duplicate = indexSections.count { it.text == section.text } > 1
                     MenuAction(if (duplicate || section.text.isBlank()) "$name · ${index + 1}" else name,
                         color = section.sectionColor?.let { Color(it) } ?: Ink) {
@@ -269,7 +275,7 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
             item(key = "header") {
                 Column(Modifier.padding(start = 20.dp, end = 16.dp, top = 2.dp)) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        NoteField(note.title, "Title", { title -> controller.edit(note.id, "title:${note.id}") { it.copy(title = title) } },
+                        NoteField(note.title, "Title".ui(), { title -> controller.edit(note.id, "title:${note.id}") { it.copy(title = title) } },
                             Type.title.copy(color = Ink), Modifier.weight(1f), highlight = highlight("title"), next = {
                                 if (!note.checklist || bookNotes && bookBody) bodyFocus.requestFocus()
                                 else if (bookNotes) bookComments.firstOrNull()?.let { focusItem = it.id }
@@ -280,8 +286,8 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
                     MetaLine(note, state.catalog, keepLinked, keepEntry, openKeep) { focus.clearFocus(); tags = true }
                     if (storage) {
                         val boxes = note.items.filterNot { it.section }.mapNotNull { storageBox(it.text) }
-                        PlainField(itemQuery, { itemQuery = it }, "Search boxes", Modifier.fillMaxWidth().padding(top = 10.dp)) {
-                            if (itemQuery.isEmpty()) Text("${boxes.size} boxes  ·  ${boxes.count { it.contents.contains("MER PLATS", true) }} with room".uppercase(),
+                        PlainField(itemQuery, { itemQuery = it }, "Search boxes".ui(), Modifier.fillMaxWidth().padding(top = 10.dp)) {
+                            if (itemQuery.isEmpty()) Text(ui("@1 boxes  ·  @2 with room", boxes.size, boxes.count { it.contents.contains("MER PLATS", true) }).uppercase(),
                                 style = Type.meta, color = Faint, maxLines = 1)
                         }
                     }
@@ -289,13 +295,13 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
                 if (storage) {
                     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp),
                         horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-                        TagTab("All", null, themeFilter == null) { themeFilter = null }
+                        TagTab("All".ui(), null, themeFilter == null) { themeFilter = null }
                         note.items.filterNot { it.section }.map { theme(it.text, kind) }.distinct().forEach { label ->
-                            TagTab(label, null, themeFilter == label) { themeFilter = if (themeFilter == label) null else label }
+                            TagTab(storageThemeLabel(label), null, themeFilter == label) { themeFilter = if (themeFilter == label) null else label }
                         }
                     }
                     if (visibleItems.none { !it.section } && (itemQuery.isNotBlank() || themeFilter != null)) {
-                        Text("No matching boxes", Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = Type.small, color = Muted)
+                        Text("No matching boxes".ui(), Modifier.padding(horizontal = 20.dp, vertical = 8.dp), style = Type.small, color = Muted)
                     }
                     Hairline()
                     Spacer(Modifier.height(9.dp))
@@ -338,12 +344,12 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
             }
             if (isSourceNoteKind(kind)) {
                 if(bookBody) item(key="book-body") {
-                    NoteField(note.body,"Write…",{ body -> controller.edit(note.id,"body:${note.id}") { it.copy(body=body) } },
+                    NoteField(note.body,"Write…".ui(),{ body -> controller.edit(note.id,"body:${note.id}") { it.copy(body=body) } },
                         Type.body.copy(color=Ink),Modifier.fillMaxWidth().focusRequester(bodyFocus).padding(horizontal=20.dp),
                         notes=state.notes,complete=complete,ruled=true,highlight=highlight("body"),fileField="body")
                 }
                 if (bookComments.isEmpty()) item(key="book-empty") {
-                    Text(if (kind == PodcastNotesWire.KIND) "Add a note at the current position in Buds." else "Select a passage in Readwing to add your first thought.", Modifier.padding(20.dp), style=Type.small, color=Muted)
+                    Text(if (kind == PodcastNotesWire.KIND) "Add a note at the current position in Buds.".ui() else "Select a passage in Readwing to add your first thought.".ui(), Modifier.padding(20.dp), style=Type.small, color=Muted)
                 }
                 itemsIndexed(bookComments, key = { _, item -> item.id }) { index, item ->
                     SourceCommentRow(note,item,controller,state,item.id==focusItem,
@@ -355,8 +361,8 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
                 item(key = "add") {
                     Row(Modifier.fillMaxWidth().padding(end = 16.dp), horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically) {
-                        ListCreationTool(R.drawable.ic_plus, "Add checklist item") { addItem() }
-                        if (kind != BooksWire.KIND) ListCreationTool(R.drawable.ic_divider, "Add section") { addItem(section = true) }
+                        ListCreationTool(R.drawable.ic_plus, "Add checklist item".ui()) { addItem() }
+                        if (kind != BooksWire.KIND) ListCreationTool(R.drawable.ic_divider, "Add section".ui()) { addItem(section = true) }
                     }
                 }
             } else {
@@ -368,7 +374,7 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
                             controller.focused(note.id)
                         }
                     }
-                    NoteField(note.body, "Write…", { body -> controller.edit(note.id, "body:${note.id}") { it.copy(body = body) } },
+                    NoteField(note.body, "Write…".ui(), { body -> controller.edit(note.id, "body:${note.id}") { it.copy(body = body) } },
                         Type.body.copy(color = Ink),
                         Modifier.fillParentMaxHeight().focusRequester(bodyFocus).padding(horizontal = 20.dp),
                          notes = state.notes, complete = complete, ruled = true, highlight = highlight("body"), fileField = "body")
@@ -379,19 +385,19 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
                         horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         note.photos.forEach { photo ->
                             PhotoImage(controller.image(photo), photo.name, Modifier.size(88.dp).clip(RoundedCornerShape(2.dp))
-                                .clickable(onClickLabel = "View ${photo.name}") { previewId = photo.id }, 240)
+                                .clickable(onClickLabel = ui("View @1", photo.name)) { previewId = photo.id }, 240)
                         }
                     }
                 }
             state.failed[note.id]?.let { cause -> item(key = "tag-error") {
                 Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(cause, Modifier.weight(1f), color = Faint, style = Type.tiny)
-                    Tool(R.drawable.ic_retry, "Retry tagging on leaving note", tint = Faint) { controller.retry(note.id) }
+                    Text(cause.messageText(), Modifier.weight(1f), color = Faint, style = Type.tiny)
+                    Tool(R.drawable.ic_retry, "Retry tagging on leaving note".ui(), tint = Faint) { controller.retry(note.id) }
                 }
             } }
             if (!isSourceNoteKind(kind) && note.checklist && checked.isNotEmpty()) {
                 item(key = "checked-heading") {
-                    Caps("Checked  ·  ${checked.size}", Modifier.padding(start = 20.dp, top = 22.dp, bottom = 8.dp))
+                    Caps(ui("Checked  ·  @1", checked.size), Modifier.padding(start = 20.dp, top = 22.dp, bottom = 8.dp))
                 }
                 section(checked)
             }
@@ -400,7 +406,7 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
             // Anchor in the available editor viewport, including when the IME is visible.
             Box(Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(top = 160.dp), contentAlignment = Alignment.Center) {
                 Tool(if (note.checklist) R.drawable.ic_note else R.drawable.ic_list,
-                    if (note.checklist) "Switch to note" else "Switch to list", tint = Faint) {
+                    if (note.checklist) "Switch to note".ui() else "Switch to list".ui(), tint = Faint) {
                     focus.clearFocus(); controller.swapBlank(note.id)
                 }
             }
@@ -410,16 +416,16 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
                 .fillMaxWidth().padding(horizontal = 10.dp).height(50.dp).background(Panel, Corner).border(.6.dp, Mint.copy(alpha = .6f), Corner)
                 .padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Glyph(R.drawable.ic_grip, Modifier.size(16.dp), Mint)
-                Text(moving.text.ifBlank { if (moving.section) "Section" else "Item" }, color = rowColors[moving.id]?.let { Color(it) } ?: Ink,
+                Text(moving.text.ifBlank { if (moving.section) "Section".ui() else "Item".ui() }, color = rowColors[moving.id]?.let { Color(it) } ?: Ink,
                     style = if (moving.section) Type.small else Type.item, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Row(Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 20.dp)
             .background(Panel, Corner).border(.6.dp, Line, Corner)) {
-            Tool(R.drawable.ic_undoall, "Undo", enabled = state.undo != null, tint = Mint) {
+            Tool(R.drawable.ic_undoall, "Undo".ui(), enabled = state.undo != null, tint = Mint) {
                 focus.clearFocus(); controller.undo()
             }
-            if (state.redo != null) Tool(R.drawable.ic_redo, "Redo", tint = Mint) {
+            if (state.redo != null) Tool(R.drawable.ic_redo, "Redo".ui(), tint = Mint) {
                 focus.clearFocus(); controller.redo()
             }
         }
@@ -447,11 +453,11 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
                 .clip(RoundedCornerShape(3.dp)), 1600, fit = true)
             Row(Modifier.padding(start = 6.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(photo.name, Modifier.weight(1f), color = Muted, style = Type.tiny, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Tool(R.drawable.ic_trash, "Remove image from note", tint = Danger) {
+                Tool(R.drawable.ic_trash, "Remove image from note".ui(), tint = Danger) {
                     previewId = null
                     controller.undoable(note.id, "Image removed") { it.copy(photos = it.photos - photo) }
                 }
-                Tool(R.drawable.ic_close, "Close image") { previewId = null }
+                Tool(R.drawable.ic_close, "Close image".ui()) { previewId = null }
             }
         }
     }
@@ -462,11 +468,11 @@ internal fun NoteEditorContents(note: Note, state: NotesUi, controller: NotesCon
 @Composable
 internal fun EditMetadataTool(note: Note, action: () -> Unit) {
     val label = when (note.noteType) {
-        NoteType.TEXT -> "Edit note"
-        NoteType.LIST -> "Edit list"
-        NoteType.BOOK -> "Edit book notes"
-        NoteType.PODCAST -> "Edit podcast notes"
-        NoteType.SYSTEM_PROMPT -> "Edit system prompt"
+        NoteType.TEXT -> "Edit note".ui()
+        NoteType.LIST -> "Edit list".ui()
+        NoteType.BOOK -> "Edit book notes".ui()
+        NoteType.PODCAST -> "Edit podcast notes".ui()
+        NoteType.SYSTEM_PROMPT -> "Edit system prompt".ui()
     }
     TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
         tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
@@ -478,7 +484,7 @@ internal fun EditMetadataTool(note: Note, action: () -> Unit) {
 internal fun MetaLine(note: Note, catalog: List<NoteTag>, keepLinked: Boolean = false,
                       keepEntry: KeepEntryActivity? = null, openKeep: (() -> Unit)? = null, editTags: () -> Unit) {
     FlowRow(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(3.dp))
-        .clickable(onClickLabel = if (note.checklist && note.effectiveKind() !in setOf(BooksWire.KIND, BookNotesWire.KIND, PodcastNotesWire.KIND)) "Edit tags and list type" else "Edit tags", onClick = editTags)
+        .clickable(onClickLabel = if (note.checklist && note.effectiveKind() !in setOf(BooksWire.KIND, BookNotesWire.KIND, PodcastNotesWire.KIND)) "Edit tags and list type".ui() else "Edit tags".ui(), onClick = editTags)
         .padding(end = 8.dp, top = 6.dp, bottom = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Glyph(R.drawable.ic_tag, Modifier.padding(top = 1.dp).size(13.dp), Faint)
@@ -493,13 +499,13 @@ internal fun MetaLine(note: Note, catalog: List<NoteTag>, keepLinked: Boolean = 
 @Composable
 private fun KindPicker(kind: String, choose: (String) -> Unit) {
     if (kind == BooksWire.KIND || isSourceNoteKind(kind)) {
-        Text(when(kind) { PodcastNotesWire.KIND -> "Podcast notes"; BookNotesWire.KIND -> "Book notes"; else -> "Books to get" }, color = Mint, style = Type.small)
+        Text(when(kind) { PodcastNotesWire.KIND -> "Podcast notes".ui(); BookNotesWire.KIND -> "Book notes".ui(); else -> "Books to get".ui() }, color = Mint, style = Type.small)
         return
     }
     FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        listOf("plain" to "General", "shopping" to "Shopping", "store_order" to "Store order", "storage" to "Storage",
-            TimestampedList.KIND to "Time stamped").forEach { (value, label) ->
+        listOf("plain" to "General".ui(), "shopping" to "Shopping".ui(), "store_order" to "Store order".ui(), "storage" to "Storage".ui(),
+            TimestampedList.KIND to "Time stamped".ui()).forEach { (value, label) ->
             val selected = kind == value
             Text(label, Modifier.clip(RoundedCornerShape(3.dp)).background(if (selected) Raised else Color.Transparent)
                 .selectable(selected, role = Role.RadioButton) { choose(value) }.padding(horizontal = 10.dp, vertical = 11.dp),
@@ -539,7 +545,7 @@ internal fun NoteTextField(value: String, hint: String, change: (String) -> Unit
     }
     val density = LocalDensity.current
     val imeHeight = WindowInsets.ime.getBottom(density)
-    val suggestionSpace = with(density) { if (complete != null && value.substringAfterLast('\n').length >= 2) 60.dp.toPx() else 0f }
+    val suggestionSpace = with(density) { if (ModelFeatures.AUTOCOMPLETE && complete != null && value.substringAfterLast('\n').length >= 2) 60.dp.toPx() else 0f }
     LaunchedEffect(field.selection, field.text, focused, imeHeight, caret) {
         if (focused) { delay(50); caret?.let { bring.bringIntoView(Rect(it.left, it.top - 12f, it.right + 12f, it.bottom + 12f + suggestionSpace)) } }
     }
@@ -594,7 +600,7 @@ internal fun NoteTextField(value: String, hint: String, change: (String) -> Unit
                 inner()
             } })
       }
-        if (focused && field.selection.collapsed && field.selection.end == value.length && complete != null) {
+        if (ModelFeatures.AUTOCOMPLETE && focused && field.selection.collapsed && field.selection.end == value.length && complete != null) {
             val line = value.substringAfterLast('\n')
             CompletionStrip(line, completionCandidates(line, notes), complete) { suggestion ->
                 val nextValue = value.dropLast(line.length) + suggestion
@@ -619,29 +625,29 @@ private fun ChecklistRow(item: CheckItem, takeFocus: Boolean, focused: () -> Uni
     LaunchedEffect(takeFocus) { if (takeFocus) { requester.requestFocus(); keyboard?.show(); withFrameNanos { }; focused() } }
     val handle = @Composable {
         Box(Modifier.width(Grip).height(if (item.section && !active) 32.dp else 48.dp).semantics {
-            contentDescription = "Reorder ${item.text.ifBlank { if (item.section) "section" else "item" }}"
+            contentDescription = ui("Reorder @1", item.text.ifBlank { if (item.section) "section" else "item" })
             customActions = buildList {
-                if (moveUp != null) add(CustomAccessibilityAction("Move up") { moveUp(); true })
-                if (moveDown != null) add(CustomAccessibilityAction("Move down") { moveDown(); true })
+                if (moveUp != null) add(CustomAccessibilityAction("Move up".ui()) { moveUp(); true })
+                if (moveDown != null) add(CustomAccessibilityAction("Move down".ui()) { moveDown(); true })
             }
         }, contentAlignment = Alignment.Center) { Glyph(R.drawable.ic_grip, Modifier.size(15.dp), Faint) }
     }
-    val tick = @Composable { Tick(item.checked, if (item.checked) "Uncheck item" else "Check item", toggle) }
+    val tick = @Composable { Tick(item.checked, if (item.checked) "Uncheck item".ui() else "Check item".ui(), toggle) }
     val box = if (!item.section && kind == "storage") storageBox(item.text) else null
     if (item.section) {
         val accent = rowColor ?: Faint
         Row(Modifier.fillMaxWidth().heightIn(min = 32.dp).alpha(if (dragging) .35f else 1f)
             .background(accent.copy(alpha = .14f))
             .onFocusChanged { active = it.hasFocus; onEditing(it.hasFocus) }
-            .clickable(onClickLabel = "Edit section") { requester.requestFocus(); keyboard?.show() }
+            .clickable(onClickLabel = "Edit section".ui()) { requester.requestFocus(); keyboard?.show() }
             .drawBehind { drawLine(accent.copy(alpha = .65f), Offset(0f, size.height), Offset(size.width, size.height), 1.dp.toPx()) }
             .padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             handle()
-            NoteField(item.text, "Section name", edit, Type.small.copy(color = rowColor ?: Muted),
+            NoteField(item.text, "Section name".ui(), edit, Type.small.copy(color = rowColor ?: Muted),
                 Modifier.weight(1f).focusRequester(requester).padding(start = 8.dp, top = 4.dp, bottom = 4.dp), next = add, highlight = highlight, fileField = "item:${item.id}")
             if (active) {
-                Tool(R.drawable.ic_settings, "Section settings", tint = accent, action = configure)
-                Tool(R.drawable.ic_close, "Delete section", tint = Faint, action = remove)
+                Tool(R.drawable.ic_settings, "Section settings".ui(), tint = accent, action = configure)
+                Tool(R.drawable.ic_close, "Delete section".ui(), tint = Faint, action = remove)
             } else Spacer(Modifier.width(12.dp))
         }
     } else if (box != null) {
@@ -652,13 +658,13 @@ private fun ChecklistRow(item: CheckItem, takeFocus: Boolean, focused: () -> Uni
             verticalAlignment = Alignment.Top) {
             handle()
             tick()
-            NoteField(box.label, "Box number", { edit("$it - ${box.contents}") },
+            NoteField(box.label, "Box number".ui(), { edit("$it - ${box.contents}") },
                 if (box.label.length <= 3) Type.number.copy(color = if (item.checked) Faint else Mint)
                 else Type.number.copy(color = if (item.checked) Faint else Mint, fontSize = 13.sp, lineHeight = 17.sp),
                 Modifier.width(52.dp).padding(top = 12.dp, end = 6.dp), next = { requester.requestFocus() },
                 highlight = highlight?.takeIf { it.end <= box.label.length }, mergeUp = mergeUp)
             Column(Modifier.weight(1f).padding(top = 13.dp, end = if (active) 0.dp else 14.dp)) {
-                NoteField(box.contents, "Contents", { text -> edit("${box.label} - $text") },
+                NoteField(box.contents, "Contents".ui(), { text -> edit("${box.label} - $text") },
                     Type.small.copy(fontSize = 15.5.sp, lineHeight = 22.sp, color = if (item.checked) Faint else Ink,
                         textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None),
                     Modifier.fillMaxWidth().focusRequester(requester), next = add, notes = notes, complete = complete,
@@ -672,7 +678,7 @@ private fun ChecklistRow(item: CheckItem, takeFocus: Boolean, focused: () -> Uni
                         if (offset >= 0 && range.start >= offset) TextRange(range.start - offset, range.end - offset) else null })
                 Caps(theme(item.text, kind), Modifier.padding(top = 7.dp))
             }
-            if (active) Tool(R.drawable.ic_close, "Delete item", tint = Faint, action = remove)
+            if (active) Tool(R.drawable.ic_close, "Delete item".ui(), tint = Faint, action = remove)
         }
     } else if (kind == TimestampedList.KIND) {
         Row(Modifier.fillMaxWidth().alpha(if (dragging) .35f else 1f)
@@ -685,11 +691,11 @@ private fun ChecklistRow(item: CheckItem, takeFocus: Boolean, focused: () -> Uni
             Column(Modifier.width((92 * LocalDensity.current.fontScale).dp).padding(top = 5.dp, end = 10.dp)) {
                 TimestampFields(item, editTimestamp, requester) { requester.requestFocus(); keyboard?.show() }
             }
-            NoteField(item.text, "Item", edit, Type.item.copy(color = if (item.checked) Faint else Ink,
+            NoteField(item.text, "Item".ui(), edit, Type.item.copy(color = if (item.checked) Faint else Ink,
                 textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None),
                 Modifier.weight(1f).focusRequester(requester).padding(vertical = 12.dp), next = add, notes = notes,
                 complete = complete, highlight = highlight, mergeUp = mergeUp, focusCursor = focusCursor, split = split, fileField = "item:${item.id}")
-            Box(Modifier.size(48.dp)) { if (active) Tool(R.drawable.ic_close, "Delete item", tint = Faint, action = remove) }
+            Box(Modifier.size(48.dp)) { if (active) Tool(R.drawable.ic_close, "Delete item".ui(), tint = Faint, action = remove) }
         }
     } else {
         // Every other list is one compact, ruled row. The delete key appears only on the row being edited.
@@ -699,11 +705,11 @@ private fun ChecklistRow(item: CheckItem, takeFocus: Boolean, focused: () -> Uni
             .padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             handle()
             tick()
-            NoteField(item.text, "Item", edit, Type.item.copy(color = if (item.checked) Faint else Ink,
+            NoteField(item.text, "Item".ui(), edit, Type.item.copy(color = if (item.checked) Faint else Ink,
                 textDecoration = if (item.checked) TextDecoration.LineThrough else TextDecoration.None),
                 Modifier.weight(1f).focusRequester(requester).padding(vertical = 12.dp), next = add, notes = notes, complete = complete, highlight = highlight,
                 mergeUp = mergeUp, focusCursor = focusCursor, split = split, fileField = "item:${item.id}")
-            Box(Modifier.size(48.dp)) { if (active) Tool(R.drawable.ic_close, "Delete item", tint = Faint, action = remove) }
+            Box(Modifier.size(48.dp)) { if (active) Tool(R.drawable.ic_close, "Delete item".ui(), tint = Faint, action = remove) }
         }
     }
 }
@@ -711,15 +717,15 @@ private fun ChecklistRow(item: CheckItem, takeFocus: Boolean, focused: () -> Uni
 @Composable
 private fun SectionSettings(section: CheckItem, change: ((CheckItem) -> CheckItem) -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 28.dp)) {
-        SheetTitle("Section")
+        SheetTitle("Section".ui())
         Spacer(Modifier.height(12.dp))
-        ColorChoices(section.sectionColor, "Section", allowNone = true) { color ->
+        ColorChoices(section.sectionColor, "Section".ui(), allowNone = true) { color ->
             change { it.copy(sectionColor = color) }
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth().toggleable(section.colorBelow, role = Role.Switch) { value -> change { it.copy(colorBelow = value) } }
             .heightIn(min = 56.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Color rows below", Modifier.weight(1f).padding(end = 12.dp), color = Ink, style = Type.small)
+            Text("Color rows below".ui(), Modifier.weight(1f).padding(end = 12.dp), color = Ink, style = Type.small)
             Switch(section.colorBelow, onCheckedChange = null, colors = switchColors())
         }
     }
@@ -729,25 +735,25 @@ private fun SectionSettings(section: CheckItem, change: ((CheckItem) -> CheckIte
 private fun EditTags(note: Note, state: NotesUi, controller: NotesController, openRoute: (String) -> Unit, chooseKind: (String) -> Unit) {
     val catalog = state.catalog
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 28.dp)) {
-        SheetTitle("Color")
+        SheetTitle("Color".ui())
         Spacer(Modifier.height(8.dp))
-        ColorChoices(note.color, "Note", allowNone = true) { color ->
+        ColorChoices(note.color, "Note".ui(), allowNone = true) { color ->
             controller.metadata(note.id) { it.copy(color = color) }
         }
         Spacer(Modifier.height(24.dp))
         if (note.checklist) {
-            SheetTitle("List type")
+            SheetTitle("List type".ui())
             Spacer(Modifier.height(12.dp))
             KindPicker(note.effectiveKind(), chooseKind)
             Spacer(Modifier.height(24.dp))
             if (note.effectiveKind() == "shopping") {
-                SheetTitle("Store order")
+                SheetTitle("Store order".ui())
                 Spacer(Modifier.height(8.dp))
                 val routes = state.notes.filter { it.id != note.id && it.effectiveKind() == "store_order" }
                 val selected = note.storeOrderId ?: routes.singleOrNull()?.id
-                if (routes.isEmpty()) Text("Mark a list as Store order to use it here.", color = Muted, style = Type.small)
+                if (routes.isEmpty()) Text("Mark a list as Store order to use it here.".ui(), color = Muted, style = Type.small)
                 if (note.storeOrderId != null && routes.none { it.id == note.storeOrderId }) {
-                    Text("Selected store-order list is unavailable. Choose another.", color = Danger, style = Type.small)
+                    Text("Selected store-order list is unavailable. Choose another.".ui(), color = Danger, style = Type.small)
                 }
                 Column(Modifier.selectableGroup()) {
                     routes.forEach { route ->
@@ -755,8 +761,8 @@ private fun EditTags(note: Note, state: NotesUi, controller: NotesController, op
                             controller.metadata(note.id) { it.copy(storeOrderId = route.id) }
                         }.heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                             RadioButton(selected == route.id, onClick = null)
-                            Text(route.heading, Modifier.weight(1f), color = if (selected == route.id) Mint else Ink, style = Type.small)
-                            Tool(R.drawable.ic_open_link, "Open ${route.heading}") { openRoute(route.id) }
+                            Text(route.displayHeading, Modifier.weight(1f), color = if (selected == route.id) Mint else Ink, style = Type.small)
+                            Tool(R.drawable.ic_open_link, ui("Open @1", route.displayHeading)) { openRoute(route.id) }
                         }
                     }
                 }
@@ -777,10 +783,10 @@ internal fun TagsPicker(catalog: List<NoteTag>, selected: Set<String>, toggle: (
     }
     val addCustom = { if (custom.isNotBlank()) { add(custom, color); custom = "" } }
     Column {
-        SheetTitle("Tags")
+        SheetTitle("Tags".ui())
         Spacer(Modifier.height(18.dp))
-        PlainField(custom, { custom = it.take(60) }, "Find or add tag", Modifier.fillMaxWidth(), icon = null, done = addCustom) {
-            Tool(R.drawable.ic_plus, "Add loose tag", custom.isNotBlank(), tint = Mint, action = addCustom)
+        PlainField(custom, { custom = it.take(60) }, "Find or add tag".ui(), Modifier.fillMaxWidth(), icon = null, done = addCustom) {
+            Tool(R.drawable.ic_plus, "Add loose tag".ui(), custom.isNotBlank(), tint = Mint, action = addCustom)
         }
         Spacer(Modifier.height(12.dp))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

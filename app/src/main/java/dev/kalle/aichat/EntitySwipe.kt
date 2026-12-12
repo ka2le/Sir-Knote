@@ -93,7 +93,7 @@ internal fun EntityPager(
         Box(Modifier.fillMaxSize().graphicsLayer { translationX = drag; shadowElevation = if (drag == 0f) 0f else 12.dp.toPx() }
             .background(Night)) { content() }
         if (drag != 0f && canMove(drag < 0)) {
-            Text(if (abs(drag) >= width * .30f) "Release to open" else "Swipe to open · pull back to cancel",
+            Text(if (abs(drag) >= width * .30f) "Release to open".ui() else "Swipe to open · pull back to cancel".ui(),
                 Modifier.align(Alignment.BottomCenter).padding(12.dp).background(Panel).padding(8.dp),
                 color = Mint, style = Type.small)
         }

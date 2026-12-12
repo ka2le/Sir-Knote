@@ -393,7 +393,7 @@ internal fun Instrumentation.keepManagerUiChecks(context: Context, real: Context
         type("Search Keep", "Shopping"); label("Shopping with sections"); capture("manager-search")
         type("Shopping", "no matching fixture"); label("No matching notes or lists")
         type("no matching fixture", "")
-        tap("Close Google Keep")
+        tap("Close Google Keep"); label("Google Keep"); back()
         label("Linked to Google Keep"); capture("overview-sync-icons")
         val initialCalls = remote.batchCalls
         pull(60f); check(remote.batchCalls == initialCalls) { "A short pull triggered sync" }
@@ -502,7 +502,7 @@ internal fun Instrumentation.keepManagerUiChecks(context: Context, real: Context
             delay(200)
         }
         label("Packing 17"); capture("manager-catalog-scrolled")
-        tap("Close Google Keep")
+        tap("Close Google Keep"); label("Google Keep"); back()
         onMain { vm.showTab(WorkspaceTab.PLAYGROUND) }
         render(1f)
         check(find(uiAutomation.rootInActiveWindow!!) { it.text?.toString() == "Google Keep" } == null)

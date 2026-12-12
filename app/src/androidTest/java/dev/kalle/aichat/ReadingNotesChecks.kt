@@ -50,6 +50,17 @@ internal fun checkReadingNotes(context: Context, check: (String,Boolean)->Unit) 
         withTimeout(6000) { controller.ui.first { it.ready && it.notes.any { n->n.id==plain.id } } }
         withContext(Dispatchers.Main) { controller.openBookNote(plain.id,"b"); controller.item(plain.id,"b") { it.copy(text="Changed in Sir Knote") } }
         check("Ordinary editor writes through the transaction owner",rows().single().text=="Changed in Sir Knote")
+        val undo = Bundle().apply {
+            putString("token","stale-recovery")
+            putString("before",BookNotesWire.encode(listOf(b)))
+            putString("after",BookNotesWire.encode(listOf(b.copy(text="Recovered"))))
+        }
+        check("Checked recovery preserves a later companion edit and its passage",
+            call("notesApplyChecked",extra=undo).getBoolean("conflict") &&
+                rows().single() == b.copy(text="Changed in Sir Knote"))
+        apply("return-to-original",rows(),listOf(b))
+        check("Rejected recovery stays rejected when its expected text returns",
+            call("notesApplyChecked",extra=undo).getBoolean("conflict") && rows()==listOf(b))
         val now=rows(); val c=a.copy(id="c",text="New remote thought")
         apply("third",now,now+c)
         withTimeout(6000) { controller.ui.first { it.openNote?.items?.any { row->row.id=="c" }==true } }

@@ -62,23 +62,23 @@ internal fun Note.versionText(): String = versionLines().joinToString("\n") { it
 
 internal fun Note.versionLines(): List<VersionLine> = buildList {
     fun line(text: String, field: VersionField? = null) { add(VersionLine(text, field = field)) }
-    line("Title: $title", VersionField.TITLE)
+    line(ui("Title: @1", title), VersionField.TITLE)
     if (body.isNotEmpty()) body.lines().forEach { line(it) }
     items.forEach { row ->
-        row.podcastPosition?.let { line("Podcast · ${it.label}") }
-        row.passage?.let { line("Passage · page ${it.pageNumber ?: it.page}"); it.quote.lines().forEach { text -> line(text) } }
+        row.podcastPosition?.let { line(ui("Podcast · @1", it.displayLabel)) }
+        row.passage?.let { line(ui("Passage · page @1", it.pageNumber ?: it.page)); it.quote.lines().forEach { text -> line(text) } }
         if (row.timestamp != null || row.timestampDraft != null) line(TimestampedList.display(row))
         val text = if (row.section) "--- ${row.text} ---" else "${if (row.checked) "☑" else "☐"} ${row.text}"
         text.lines().forEach { line(it) }
         if (row.sectionColor != null || row.colorBelow) line("Section colour: ${row.sectionColor ?: "Default"} · Colour rows below: ${row.colorBelow}", VersionField.SECTION_COLOUR)
     }
-    photos.forEach { line("Image: ${it.name}", VersionField.PHOTO) }
-    files.forEach { line("File: ${it.name} · ${it.field} @ ${it.offset}", VersionField.PHOTO) }
-    line("Tags: ${tags.sorted().joinToString(", ")}", VersionField.TAGS)
-    ("AI summary: $summary").lines().forEach { line(it, VersionField.SUMMARY) }
+    photos.forEach { line(ui("Image: @1", it.name), VersionField.PHOTO) }
+    files.forEach { line(ui("File: @1 · @2 @ @3", it.name, it.field, it.offset), VersionField.PHOTO) }
+    line(ui("Tags: @1", tags.sorted().joinToString(", ")), VersionField.TAGS)
+    (ui("AI summary: @1", summary)).lines().forEach { line(it, VersionField.SUMMARY) }
     line("${if (checklist) "List" else "Note"} · $listKind", VersionField.KIND)
-    line("Pinned: $pinned · AI context: $alwaysContext", VersionField.FLAGS)
+    line(ui("Pinned: @1 · AI context: @2", pinned, alwaysContext), VersionField.FLAGS)
     color?.let { line("Colour: $it", VersionField.COLOUR) }
     storeOrderId?.let { line("Store order: $it", VersionField.STORE_ORDER) }
-    if (cardView) line("Card view")
+    if (cardView) line("Card view".ui())
 }

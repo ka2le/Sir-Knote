@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -41,82 +42,83 @@ internal fun ModelLibrarySheet(vm: ChatViewModel, dismiss: () -> Unit, chooseFil
     }
     fun source(url: String) {
         runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-            .onFailure { linkError = "No browser is available to open this source." }
+            .onFailure { linkError = "No browser is available to open this source.".ui() }
     }
     ModalBottomSheet(onDismissRequest = dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = Panel, contentColor = Ink, dragHandle = { BottomSheetDefaults.DragHandle(color = Line) }) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 28.dp)) {
-            SheetTitle("Models")
-            TextButton(onClick = chooseFile, enabled = !ui.busy && !state.busy) { Text("Open model file") }
-            Caps("SAVED", Modifier.padding(top = 12.dp, bottom = 6.dp))
-            if (state.models.isEmpty()) Text("No saved models", color = Muted, style = Type.small, modifier = Modifier.padding(vertical = 12.dp))
-            state.models.forEach { model ->
+            SheetTitle("Models".ui())
+            SettingsAction("Open model file".ui(), chooseFile, enabled = !ui.busy && !state.busy)
+            val models = state.models
+            if (models.isNotEmpty()) SettingsSection("Saved".ui())
+            models.forEach { model ->
                 val active = selected?.uri == model.uri && ui.model?.uri?.scheme != "codex"
-                Row(Modifier.fillMaxWidth().clickable(enabled = !ui.busy, role = Role.RadioButton) { vm.chooseSaved(model) }
-                    .heightIn(min = 56.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                Row(Modifier.fillMaxWidth().selectable(active, enabled = !ui.busy, role = Role.RadioButton) { vm.chooseSaved(model) }
+                    .heightIn(min = 52.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).padding(end = 8.dp)) {
                         Text(model.name, color = if (active) Mint else Ink, style = Type.small)
-                        Text(if (active) "Selected" else if (model.gguf) "GGUF" else "LiteRT-LM", color = Muted, style = Type.tiny)
-                    }
-                    RadioButton(active, onClick = null, enabled = !ui.busy)
-                }
-                if (active) {
-                    val capable = model.canMtp
-                    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Multi-token prediction", color = Ink, style = Type.small)
-                            Text(when {
-                                !model.gguf && capable -> "Bundled drafter"
-                                model.draftName != null -> model.draftName
-                                model.gguf && modelCatalog.any { it.filename == model.name && it.companion != null } -> "Download its matching companion, then select this model"
-                                model.gguf -> "No matching MTP companion"
-                                model.bundledMtp == null -> "Select this model to inspect MTP"
-                                else -> "Unavailable in this bundle"
-                            }, color = Muted, style = Type.tiny)
+                        val extension = if (model.gguf) ".gguf" else ".litertlm"
+                        if (!model.name.endsWith(extension, ignoreCase = true)) {
+                            Text(if (model.gguf) "GGUF" else "LiteRT-LM", color = Muted, style = Type.tiny)
                         }
-                        Switch(capable && model.mtp, onCheckedChange = vm::setMtp, enabled = capable && !ui.busy, colors = switchColors())
                     }
+                    Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
+                        RadioButton(active, onClick = null, enabled = !ui.busy)
+                    }
+                }
+                if (active) Column(Modifier.padding(start = 16.dp)) {
+                    val capable = model.canMtp
+                    SettingsSwitch("Multi-token prediction".ui(), capable && model.mtp, vm::setMtp,
+                        enabled = capable && !ui.busy, detail = when {
+                            !model.gguf && capable -> "Bundled drafter".ui()
+                            model.draftName != null -> model.draftName
+                            model.gguf && modelCatalog.any { it.filename == model.name && it.companion != null } -> "Download its matching companion, then select this model".ui()
+                            model.gguf -> "No matching MTP companion".ui()
+                            model.bundledMtp == null -> "Select this model to inspect MTP".ui()
+                            else -> "Unavailable in this bundle".ui()
+                        })
                     if (capable && model.gguf) {
                         var count by remember(model.uri, model.draftTokens) { mutableIntStateOf(model.draftTokens) }
                         Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Draft tokens", Modifier.weight(1f), color = Ink, style = Type.small)
+                            Text("Draft tokens".ui(), Modifier.weight(1f), color = Ink, style = Type.small)
                             Text(count.toString(), color = Mint, style = Type.small)
                         }
                         Slider(count.toFloat(), { count = it.roundToInt() }, enabled = model.mtp && !ui.busy,
                             valueRange = MIN_MTP_DRAFT_TOKENS.toFloat()..MAX_MTP_DRAFT_TOKENS.toFloat(), steps = MAX_MTP_DRAFT_TOKENS - MIN_MTP_DRAFT_TOKENS - 1,
                             onValueChangeFinished = { vm.setMtpDraftTokens(count) },
-                            modifier = Modifier.semantics { contentDescription = "MTP draft tokens"; stateDescription = "$count draft tokens" })
+                            modifier = Modifier.semantics { contentDescription = "MTP draft tokens".ui(); stateDescription = ui("@1 draft tokens", count) })
                     } else if (capable) {
-                        Text("Draft tokens · fixed by LiteRT bundle", color = Muted, style = Type.tiny, modifier = Modifier.padding(bottom = 8.dp))
+                        Text("Draft tokens · fixed by LiteRT bundle".ui(), color = Muted, style = Type.tiny, modifier = Modifier.padding(bottom = 8.dp))
                     }
                 }
                 Hairline()
             }
-            Caps("DOWNLOAD FOLDER", Modifier.padding(top = 24.dp, bottom = 6.dp))
+            SettingsSection("Downloads".ui())
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                TextButton(selectFolder, enabled = !state.busy, modifier = Modifier.weight(1f)) { Text(state.folderName) }
-                TextButton(library::refresh, enabled = state.folder != null && !state.busy) { Text("Scan") }
+                SettingsAction(if (state.folder == null) "Choose download folder".ui() else "Download folder".ui(),
+                    selectFolder, Modifier.weight(1f), enabled = !state.busy, detail = state.folderName.takeIf { state.folder != null }?.let { if (it == "Internal storage" && state.folder?.let { folder -> android.provider.DocumentsContract.getTreeDocumentId(folder).endsWith(":") } == true) it.ui() else it })
+                if (state.folder != null) TextButton(library::refresh, enabled = !state.busy) { Text("Scan".ui()) }
             }
+            Hairline()
             if (state.busy) {
                 if (state.total > 0) {
                     LinearProgressIndicator(progress = { (state.bytes.toDouble() / state.total).toFloat().coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth(), color = Mint)
-                    Text(String.format(Locale.ROOT, "%.2f / %.2f GB", state.bytes / 1e9, state.total / 1e9), color = Muted, style = Type.tiny)
+                    Text(String.format(AppLanguage.locale, "%.2f / %.2f GB", state.bytes / 1e9, state.total / 1e9), color = Muted, style = Type.tiny)
                 } else LinearProgressIndicator(Modifier.fillMaxWidth(), color = Mint)
-                TextButton(library::cancel) { Text("Cancel") }
+                TextButton(library::cancel) { Text("Cancel".ui()) }
             }
-            if (state.status.isNotBlank()) Text(state.status, color = Muted, style = Type.tiny)
-            (linkError ?: state.error ?: ui.error)?.let { Text(it, color = MaterialTheme.colorScheme.error, style = Type.small, modifier = Modifier.padding(vertical = 8.dp)) }
-            Caps("DOWNLOADS", Modifier.padding(top = 24.dp, bottom = 6.dp))
+            if (state.status.isNotBlank()) Text(state.status.messageText(), color = Muted, style = Type.tiny)
+            (linkError ?: state.error ?: ui.error)?.let { Text(it.messageText(), color = MaterialTheme.colorScheme.error, style = Type.small, modifier = Modifier.padding(vertical = 8.dp)) }
             modelCatalog.forEach { entry ->
                 val available = state.files.any { it.name == entry.filename }
                 Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-                    Text(entry.title, color = Ink, style = Type.small)
-                    Text(entry.detail, color = Muted, style = Type.tiny)
+                    Text(entry.title.ui(), color = Ink, style = Type.small)
+                    Text(entry.detail.ui(), color = Muted, style = Type.tiny)
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         TextButton({ library.download(entry) }, enabled = state.folder != null && !state.busy && !available) {
-                            Text(if (available) "Added" else "Download")
+                            Text(if (available) "Added".ui() else "Download".ui())
                         }
-                        TextButton({ source(entry.page) }, enabled = !state.busy) { Text("Source") }
+                        TextButton({ source(entry.page) }, enabled = !state.busy) { Text("Source".ui()) }
                     }
                 }
                 Hairline()

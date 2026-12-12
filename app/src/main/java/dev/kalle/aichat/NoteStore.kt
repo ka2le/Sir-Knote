@@ -24,7 +24,8 @@ internal data class Photo(val id: String, val name: String)
 internal data class NoteTag(val name: String, val color: Long, val meaning: String = "",
                             val shorthand: String = name, val id: String = name, val titleDraft: String? = null,
                             val loose: Boolean = false) {
-    val label get() = shorthand.ifBlank { name }
+    val displayName get() = if (isListTypeTag) name.ui() else name
+    val label get() = if (isListTypeTag) displayName else shorthand.ifBlank { name }
 }
 internal enum class NoteType(val label: String) { TEXT("Note"), LIST("List"), SYSTEM_PROMPT("System prompt"), BOOK("Book notes"), PODCAST("Podcast notes") }
 
@@ -62,9 +63,11 @@ internal data class Note(
     val needsTags get() = hasContent && tags.isEmpty() && revision != taggedRevision
     val needsSummary get() = hasContent && !summaryManual && summary.isBlank() && revision != summaryRevision
     val overviewSummary get() = summaryForOverview(summary)
-    val heading get() = title.ifBlank {
+    val displayHeading get() = if (promptTemplate != null && title == promptTemplate.title) title.ui() else headingText(true)
+    val heading get() = headingText(false)
+    private fun headingText(display: Boolean): String = title.ifBlank {
         (if (checklist) items.firstOrNull { it.text.isNotBlank() }?.text else body.lineSequence().firstOrNull { it.isNotBlank() })
-            ?.shortHeading()?.takeIf { it.isNotBlank() } ?: files.firstOrNull()?.name ?: if (checklist) "Untitled checklist" else "Untitled note"
+            ?.shortHeading()?.takeIf { it.isNotBlank() } ?: files.firstOrNull()?.name ?: (if (checklist) "Untitled checklist" else "Untitled note").let { if (display) it.ui() else it }
     }
     fun matches(query: String) = query.isBlank() || sequenceOf(title, body, summary).plus(items.asSequence().map { it.text })
         .plus(photos.asSequence().map { it.name }).plus(files.asSequence().map { it.name }).plus(tags.asSequence())

@@ -50,7 +50,7 @@ internal class NoteFileEditor(var controller: NotesController, initial: Note, co
     private fun takeAudioFocus() {
         val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(attributes)
             .setOnAudioFocusChangeListener { change -> if (change < 0) pause() }.build()
-        check(audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio is busy. Try Play again." }
+        check(audio.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) { "Audio is busy. Try Play again.".ui() }
         focus = request
     }
     fun pause() {
@@ -63,13 +63,13 @@ internal class NoteFileEditor(var controller: NotesController, initial: Note, co
         if (playerFile == file.id) {
             if (playing == file.id) pause()
             else try { takeAudioFocus(); playing = file.id; if (prepared) player?.start() }
-            catch (e: Exception) { failed(e.localizedMessage ?: "Cannot play ${file.name}") }
+            catch (e: Exception) { failed(e.localizedMessage ?: ui("Cannot play @1", file.name)) }
             return
         }
         stop()
         try {
             val source = controller.noteFile(file)
-            check(source.isFile) { "${file.name} is missing" }
+            check(source.isFile) { ui("@1 is missing", file.name) }
             val next = MediaPlayer()
             player = next
             takeAudioFocus()
@@ -77,9 +77,9 @@ internal class NoteFileEditor(var controller: NotesController, initial: Note, co
             next.setAudioAttributes(attributes)
             next.setOnPreparedListener { if (player === it) { prepared = true; if (playing == file.id) it.start() } }
             next.setOnCompletionListener { if (player === it) stop() }
-            next.setOnErrorListener { _, what, extra -> stop(); failed("Cannot play ${file.name} ($what/$extra). Try Open in another app."); true }
+            next.setOnErrorListener { _, what, extra -> stop(); failed(ui("Cannot play @1 (@2/@3). Try Open in another app.", file.name, what, extra)); true }
             next.setDataSource(source.absolutePath); next.prepareAsync()
-        } catch (e: Exception) { stop(); failed(e.localizedMessage ?: "Cannot play ${file.name}") }
+        } catch (e: Exception) { stop(); failed(e.localizedMessage ?: ui("Cannot play @1", file.name)) }
     }
     fun replace(field: String, start: Int, end: Int, value: String, preceding: Set<String>) {
         controller.edit(note.id, if (field == "body") "body:${note.id}" else "item:${note.id}:${field.removePrefix("item:")}", placeFiles = true) { current ->
@@ -170,9 +170,9 @@ internal fun NoteFileView(file: NoteFile, editor: NoteFileEditor) {
     var menu by remember(file.id) { mutableStateOf(false) }
     var preview by remember(file.id) { mutableStateOf(false) }
     var error by remember(file.id) { mutableStateOf<String?>(null) }
-    val audioAction = if (editor.playing == file.id) "Pause ${file.name}" else "Play ${file.name}"
+    val audioAction = if (editor.playing == file.id) ui("Pause @1", file.name) else ui("Play @1", file.name)
     fun uri() = FileProvider.getUriForFile(context, "${context.packageName}.files", editor.controller.noteFile(file))
-    fun attempt(action: () -> Unit) { try { action(); error = null } catch (e: Exception) { error = e.localizedMessage ?: "Cannot open ${file.name}" } }
+    fun attempt(action: () -> Unit) { try { action(); error = null } catch (e: Exception) { error = e.localizedMessage ?: ui("Cannot open @1", file.name) } }
     fun open() = attempt {
         context.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri(), file.mime).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
@@ -180,22 +180,22 @@ internal fun NoteFileView(file: NoteFile, editor: NoteFileEditor) {
         if (destination != null) scope.launch {
             try {
                 withContext(Dispatchers.IO) { editor.controller.noteFile(file).inputStream().use { input ->
-                    requireNotNull(context.contentResolver.openOutputStream(destination)) { "Could not write ${file.name}" }.use { input.copyTo(it) }
+                    requireNotNull(context.contentResolver.openOutputStream(destination)) { ui("Could not write @1", file.name) }.use { input.copyTo(it) }
                 } }
                 error = null
-            } catch (e: Exception) { error = "Could not download ${file.name}: ${e.localizedMessage}" }
+            } catch (e: Exception) { error = ui("Could not download @1: @2", file.name, e.localizedMessage) }
         }
     }
     Column(Modifier.fillMaxWidth().padding(vertical = 3.dp)) {
         Box {
             if (file.image) {
                 PhotoImage(editor.controller.noteFile(file), file.name, Modifier.size(88.dp).clip(Corner)
-                    .combinedClickable(onClickLabel = "View ${file.name}", onLongClickLabel = "File actions for ${file.name}",
+                    .combinedClickable(onClickLabel = ui("View @1", file.name), onLongClickLabel = ui("File actions for @1", file.name),
                         onClick = { preview = true }, onLongClick = { menu = true })
                     .semantics { contentDescription = file.name }, 240)
             } else Row(Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .combinedClickable(role = Role.Button, onClickLabel = if (file.audio) audioAction else "Open ${file.name}",
-                    onLongClickLabel = "File actions for ${file.name}",
+                .combinedClickable(role = Role.Button, onClickLabel = if (file.audio) audioAction else ui("Open @1", file.name),
+                    onLongClickLabel = ui("File actions for @1", file.name),
                     onClick = { if (file.audio) { error = null; editor.play(file) { error = it } } else open() }, onLongClick = { menu = true })
                 .semantics { if (file.audio) contentDescription = audioAction }, verticalAlignment = Alignment.CenterVertically) {
                 // One local playback target, including the filename; holding any part reveals file actions.
@@ -205,31 +205,31 @@ internal fun NoteFileView(file: NoteFile, editor: NoteFileEditor) {
                 Text(file.name, Modifier.weight(1f).padding(vertical = 8.dp), style = Type.body, color = Ink)
             }
             Menu(menu, { menu = false }) {
-                MenuAction("Download") { menu = false; download.launch(file.name) }
-                MenuAction("Copy") { menu = false; attempt {
+                MenuAction("Download".ui()) { menu = false; download.launch(file.name) }
+                MenuAction("Copy".ui()) { menu = false; attempt {
                     context.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newUri(context.contentResolver, file.name, uri()))
                 } }
-                MenuAction("Share") { menu = false; attempt {
+                MenuAction("Share".ui()) { menu = false; attempt {
                     val content = uri()
                     context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType(file.mime)
                         .putExtra(Intent.EXTRA_STREAM, content).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         .apply { clipData = ClipData.newRawUri(file.name, content) }, file.name))
                 } }
-                MenuAction("Open in another app") { menu = false; open() }
+                MenuAction("Open in another app".ui()) { menu = false; open() }
                 MenuDivider()
-                MenuAction("Remove", color = Danger) {
+                MenuAction("Remove".ui(), color = Danger) {
                     menu = false
                     if (editor.playing == file.id) editor.stop()
                     editor.controller.undoable(editor.note.id, "File removed") { it.copy(files = it.files.filterNot { f -> f.id == file.id }) }
                 }
             }
         }
-        error?.let { Text(it, color = Danger, style = Type.small) }
+        error?.let { Text(it.messageText(), color = Danger, style = Type.small) }
     }
     if (preview) Dialog(onDismissRequest = { preview = false }) {
         Column(Modifier.fillMaxWidth()) {
             PhotoImage(editor.controller.noteFile(file), file.name, Modifier.fillMaxWidth().heightIn(max = 480.dp).aspectRatio(.85f), 1200, fit = true)
-            TextButton({ preview = false }, Modifier.align(Alignment.End)) { Text("Close", color = Mint) }
+            TextButton({ preview = false }, Modifier.align(Alignment.End)) { Text("Close".ui(), color = Mint) }
         }
     }
 }

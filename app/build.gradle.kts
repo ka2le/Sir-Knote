@@ -13,8 +13,8 @@ android {
         applicationId = "dev.kalle.aichat"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.4.1"
         testInstrumentationRunner = "dev.kalle.aichat.NotesChecks"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {

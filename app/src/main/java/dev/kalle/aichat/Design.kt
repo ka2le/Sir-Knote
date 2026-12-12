@@ -196,7 +196,7 @@ internal fun PlainField(value: String, change: (String) -> Unit, hint: String, m
                 if (value.isEmpty()) Text(hint, style = style.copy(color = Faint), maxLines = 1)
                 inner()
             } })
-        if (value.isNotEmpty() && done == null) Tool(R.drawable.ic_close, "Clear", tint = Faint) { change("") }
+        if (value.isNotEmpty() && done == null) Tool(R.drawable.ic_close, "Clear".ui(), tint = Faint) { change("") }
         trailing?.invoke()
     }
 }
@@ -240,11 +240,11 @@ internal fun Notice(text: String, color: Color = Mint, action: String? = null, o
                     dismiss: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().background(Panel).drawBehind { drawRect(color, size = Size(2.dp.toPx(), size.height)) }
         .heightIn(min = 48.dp).padding(start = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(text, Modifier.weight(1f).padding(vertical = 8.dp), color = if (color == Danger) Danger else Ink,
+        Text(text.messageText(), Modifier.weight(1f).padding(vertical = 8.dp), color = if (color == Danger) Danger else Ink,
             style = Type.small.copy(fontSize = 13.5.sp))
-        if (action != null && onAction != null) Text(action.uppercase(), Modifier.clip(Corner).clickable(role = Role.Button, onClick = onAction)
+        if (action != null && onAction != null) Text(action.ui().uppercase(), Modifier.clip(Corner).clickable(role = Role.Button, onClick = onAction)
             .padding(horizontal = 12.dp, vertical = 14.dp), color = Mint, style = Type.caps.copy(fontWeight = FontWeight.Medium))
-        if (dismiss != null) Tool(R.drawable.ic_close, "Dismiss", tint = Faint, action = dismiss) else Spacer(Modifier.width(8.dp))
+        if (dismiss != null) Tool(R.drawable.ic_close, "Dismiss".ui(), tint = Faint, action = dismiss) else Spacer(Modifier.width(8.dp))
     }
 }
 
@@ -320,5 +320,5 @@ internal fun shortDate(ms: Long): String {
         sameYear -> "d MMM"
         else -> "d MMM yyyy"
     }
-    return SimpleDateFormat(pattern, Locale.ENGLISH).format(Date(ms))
+    return SimpleDateFormat(pattern, AppLanguage.locale).format(Date(ms))
 }

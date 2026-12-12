@@ -6,6 +6,7 @@ import org.json.JSONObject
 internal data class FollowUpTarget(val chat: Long, val turns: List<Turn>, val model: ModelFile, val system: String)
 internal fun followUpTarget(ui: ChatUi, visible: Boolean, tab: WorkspaceTab, page: ActionPage?,
                           system: String, dismissed: List<Turn>?): FollowUpTarget? {
+    if (!ModelFeatures.FOLLOW_UP) return null
     val chat = ui.current ?: return null
     val model = ui.model ?: return null
     val last = ui.turns.lastOrNull() ?: return null

@@ -120,8 +120,8 @@ internal fun OneSendScreen(controller: OneSendController, back: () -> Unit) {
     BackHandler(onBack = leave)
     Column(Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
         book.error?.let { Notice(it, Danger, dismiss = { controller.error(null) }) }
-        book.notice?.let { Notice(it, action = "Undo", onAction = controller::undo, dismiss = controller::dismissNotice) }
-        if (library || split == null) SendOverview(book, controller, if (split != null) "Back to split" else "Back to Playground", leave,
+        book.notice?.let { Notice(it, action = "Undo".ui(), onAction = controller::undo, dismiss = controller::dismissNotice) }
+        if (library || split == null) SendOverview(book, controller, if (split != null) "Back to split".ui() else "Back to Playground".ui(), leave,
             open = { focus.clearFocus(); controller.open(it); library = false },
             create = { controller.create(); library = false },
             copyGroup = { controller.copyGroup(it); library = false })
@@ -150,11 +150,11 @@ private fun SendOverview(book: SendBook, controller: OneSendController, backLabe
     }
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        PlainField(query, { query = it }, "Search", Modifier.weight(.34f), icon = null)
+        PlainField(query, { query = it }, "Search".ui(), Modifier.weight(.34f), icon = null)
         Row(Modifier.weight(.66f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            TagTab("All", null, filter == 0) { filter = 0 }
-            TagTab("Left to settle", Amber, filter == 1) { filter = if (filter == 1) 0 else 1 }
-            TagTab("Complete", Mint, filter == 2) { filter = if (filter == 2) 0 else 2 }
+            TagTab("All".ui(), null, filter == 0) { filter = 0 }
+            TagTab("Left to settle".ui(), Amber, filter == 1) { filter = if (filter == 1) 0 else 1 }
+            TagTab("Complete".ui(), Mint, filter == 2) { filter = if (filter == 2) 0 else 2 }
         }
     }
     Hairline()
@@ -164,10 +164,10 @@ private fun SendOverview(book: SendBook, controller: OneSendController, backLabe
             Glyph(R.drawable.ic_bowtie, Modifier.size(width = 34.dp, height = 19.dp), Mint.copy(alpha = .75f))
             Spacer(Modifier.height(16.dp))
             if (book.splits.isEmpty()) {
-                Text("Everyone sends once.", style = Type.entry, color = Ink)
-                Text("Add people, log what each paid with the cash key, then Settle.", Modifier.padding(top = 6.dp),
+                Text("Everyone sends once.".ui(), style = Type.entry, color = Ink)
+                Text("Add people, log what each paid with the cash key, then Settle.".ui(), Modifier.padding(top = 6.dp),
                     style = Type.small, color = Faint, textAlign = TextAlign.Center)
-            } else Text("Nothing matches", style = Type.small, color = Faint)
+            } else Text("Nothing matches".ui(), style = Type.small, color = Faint)
         } else LazyVerticalGrid(GridCells.Fixed(2), Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 104.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -177,7 +177,7 @@ private fun SendOverview(book: SendBook, controller: OneSendController, backLabe
             }
         }
         CreationKeys(true, Modifier.align(Alignment.BottomEnd).padding(end = 18.dp, bottom = 20.dp)) {
-            CreationKey(R.drawable.ic_plus, "New split", true, action = create)
+            CreationKey(R.drawable.ic_plus, "New split".ui(), true, action = create)
         }
     }
 }
@@ -191,9 +191,9 @@ private fun SendEntry(split: SendSplit, status: SendStatus, ruled: Boolean, open
         Column(Modifier.fillMaxWidth()
             .drawBehind { if (ruled) drawLine(Line, Offset.Zero, Offset(size.width, 0f), .6.dp.toPx()) }
             .clip(Corner)
-            .combinedClickable(onClickLabel = "Open split", onLongClickLabel = "Split options", onLongClick = { menu = true }, onClick = open)
+            .combinedClickable(onClickLabel = "Open split".ui(), onLongClickLabel = "Split options".ui(), onLongClick = { menu = true }, onClick = open)
             .padding(start = 12.dp, end = 12.dp, top = 14.dp, bottom = 13.dp)) {
-            Text(split.title.ifBlank { "Untitled split" }, style = Type.entry, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(split.title.ifBlank { "Untitled split".ui() }, style = Type.entry, color = Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(sendMoney(split.total, split.currency), Modifier.padding(top = 5.dp), style = Type.number,
                 color = if (status.complete) Muted else Ink)
             val names = split.partyNames()
@@ -205,16 +205,16 @@ private fun SendEntry(split: SendSplit, status: SendStatus, ruled: Boolean, open
                 val stamp = listOfNotNull(split.updated.takeIf { it > 0 }?.let(::shortDate), "$count ${if (count == 1) "person" else "people"}")
                 Text(stamp.joinToString("  ·  ").uppercase(), style = Type.meta, color = Faint, maxLines = 1)
                 when {
-                    status.complete -> TagInline("Complete", Mint)
-                    status.left != null -> TagInline("${status.left} left to settle", Amber)
-                    else -> TagInline("Left to settle", Amber)
+                    status.complete -> TagInline("Complete".ui(), Mint)
+                    status.left != null -> TagInline(ui("@1 left to settle", status.left), Amber)
+                    else -> TagInline("Left to settle".ui(), Amber)
                 }
             }
         }
         Menu(menu, { menu = false }) {
-            MenuAction("Copy Group", enabled = split.people.isNotEmpty()) { menu = false; copyGroup() }
+            MenuAction("Copy Group".ui(), enabled = split.people.isNotEmpty()) { menu = false; copyGroup() }
             MenuDivider()
-            MenuAction("Delete", color = Danger) { menu = false; delete() }
+            MenuAction("Delete".ui(), color = Danger) { menu = false; delete() }
         }
     }
 }
@@ -296,17 +296,17 @@ private fun SendSheet(split: SendSplit, book: SendBook, controller: OneSendContr
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Tool(R.drawable.ic_back, "Back to Playground", tint = Ink, action = back)
-            Tool(R.drawable.ic_plus, "New split", tint = Mint) { focus.clearFocus(); controller.create() }
+            Tool(R.drawable.ic_back, "Back to Playground".ui(), tint = Ink, action = back)
+            Tool(R.drawable.ic_plus, "New split".ui(), tint = Mint) { focus.clearFocus(); controller.create() }
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 SettleButton(split) { focus.clearFocus(); controller.toggleSettle() }
             }
-            Tool(R.drawable.ic_folder, "Saved splits", action = library)
+            Tool(R.drawable.ic_folder, "Saved splits".ui(), action = library)
             Box {
-                Tool(R.drawable.ic_more, "Split options") { menu = true }
+                Tool(R.drawable.ic_more, "Split options".ui()) { menu = true }
                 Menu(menu, { menu = false }) {
-                    MenuAction("Copy Group", enabled = split.people.isNotEmpty()) { menu = false; focus.clearFocus(); controller.copyGroup(split.id) }
-                    MenuAction("Copy Split", enabled = split.plan != null) {
+                    MenuAction("Copy Group".ui(), enabled = split.people.isNotEmpty()) { menu = false; focus.clearFocus(); controller.copyGroup(split.id) }
+                    MenuAction("Copy Split".ui(), enabled = split.plan != null) {
                         menu = false
                         split.plan?.let { plan ->
                             context.getSystemService(ClipboardManager::class.java)
@@ -314,7 +314,7 @@ private fun SendSheet(split: SendSplit, book: SendBook, controller: OneSendContr
                         }
                     }
                     MenuDivider()
-                    MenuAction("Delete split", color = Danger) { menu = false; focus.clearFocus(); controller.delete(split.id) }
+                    MenuAction("Delete split".ui(), color = Danger) { menu = false; focus.clearFocus(); controller.delete(split.id) }
                 }
             }
         }
@@ -330,9 +330,9 @@ private fun SendSheet(split: SendSplit, book: SendBook, controller: OneSendContr
                         is SendRow.Expense -> ExpenseRow(split, row, book.focus == "amount:${row.expense.id}", colors, controller)
                         is SendRow.Share -> SharePanel(split, row, colors, controller)
                         is SendRow.Settle -> SettleRow(split, row, colors, controller)
-                        SendRow.Orphans -> Caps("No payer yet  ·  choose one with the pen", Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp), Danger)
+                        SendRow.Orphans -> Caps("No payer yet  ·  choose one with the pen".ui(), Modifier.padding(start = 20.dp, top = 18.dp, bottom = 6.dp), Danger)
                         SendRow.Add -> AddRow(split, controller)
-                        SendRow.Hint -> Text("Tap a name, then its link button and choose someone. Or hold a name and drag it onto another person. Linked people send once, together.",
+                        SendRow.Hint -> Text("Tap a name, then its link button and choose someone. Or hold a name and drag it onto another person. Linked people send once, together.".ui(),
                             Modifier.padding(start = SendIndent, end = 20.dp, top = 12.dp), style = Type.tiny, color = Faint)
                     }
                 }
@@ -346,7 +346,7 @@ private fun SendSheet(split: SendSplit, book: SendBook, controller: OneSendContr
                     Glyph(R.drawable.ic_link, Modifier.size(16.dp), Mint)
                     Text(split.personName(moving.id), Modifier.weight(1f, fill = false), color = colors.person(moving.id), style = Type.entry,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(target?.let { "link with $it" } ?: "drop on someone", color = if (target != null) Mint else Faint,
+                    Text(target?.let { ui("link with @1", it) } ?: "drop on someone".ui(), color = if (target != null) Mint else Faint,
                         style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
@@ -362,7 +362,7 @@ private fun SheetHeader(split: SendSplit, takeFocus: Boolean, controller: OneSen
     val focus = LocalFocusManager.current
     LaunchedEffect(takeFocus) { if (takeFocus) { requester.requestFocus(); keyboard?.show(); controller.focused() } }
     Column(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 2.dp, bottom = 14.dp)) {
-        SendField(split.title, "Title", { title -> controller.update { it.copy(title = title) } }, Type.title.copy(color = Ink),
+        SendField(split.title, "Title".ui(), { title -> controller.update { it.copy(title = title) } }, Type.title.copy(color = Ink),
             Modifier.fillMaxWidth().focusRequester(requester),
             next = { if (split.people.isEmpty() && !split.locked) controller.addPerson() else focus.clearFocus() })
         Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -373,7 +373,7 @@ private fun SheetHeader(split: SendSplit, takeFocus: Boolean, controller: OneSen
             Text("   ·  $people ${if (people == 1) "person" else "people"}  ·  $expenses ${if (expenses == 1) "expense" else "expenses"}".uppercase(),
                 style = Type.meta, color = Faint, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        if (split.people.isEmpty()) Text("Add the people sharing costs, then tap the cash key beside a name to log what they paid.",
+        if (split.people.isEmpty()) Text("Add the people sharing costs, then tap the cash key beside a name to log what they paid.".ui(),
             Modifier.padding(top = 12.dp), style = Type.small, color = Muted)
     }
 }
@@ -406,38 +406,38 @@ private fun PersonRow(split: SendSplit, row: SendRow.Person, takeFocus: Boolean,
             if (state.hasFocus) had = true else if (had) { had = false; controller.prunePerson(person.id) }
             active = state.hasFocus
         }
-        .then(if (source == null) Modifier.clickable(onClickLabel = "Edit $name") { requester.requestFocus(); keyboard?.show() } else Modifier)
+        .then(if (source == null) Modifier.clickable(onClickLabel = ui("Edit @1", name)) { requester.requestFocus(); keyboard?.show() } else Modifier)
         .padding(start = 20.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Box(Modifier.fillMaxWidth()) {
                 val nameModifier = Modifier.fillMaxWidth().onGloballyPositioned { drag.nameBounds[person.id] = it.boundsInRoot() }.semantics {
                     if (!split.locked) customActions = others.take(12).map { other ->
-                        CustomAccessibilityAction("Link with ${split.personName(other.id)}") { controller.link(person.id, other.id); true }
+                        CustomAccessibilityAction(ui("Link with @1", split.personName(other.id))) { controller.link(person.id, other.id); true }
                     }
                 }
-                SendField(person.name, "Name", { controller.rename(person.id, it) }, Type.entry.copy(color = personColor),
+                SendField(person.name, "Name".ui(), { controller.rename(person.id, it) }, Type.entry.copy(color = personColor),
                     nameModifier.focusRequester(requester).padding(vertical = if (source?.id == person.id) 6.dp else 15.dp),
                     capitalization = KeyboardCapitalization.Words, readOnly = source != null,
-                    label = if (person.name.isBlank()) "New person name" else "Person name",
+                    label = if (person.name.isBlank()) "New person name".ui() else "Person name".ui(),
                     next = { if (person.name.isNotBlank() && !split.locked) controller.addPerson(after = person.id) else focus.clearFocus() })
                 if (eligible) Box(Modifier.matchParentSize()
-                    .clickable(role = Role.Button, onClickLabel = "Choose $name") { chooseLink(person.id) }
+                    .clickable(role = Role.Button, onClickLabel = ui("Choose @1", name)) { chooseLink(person.id) }
                     .semantics { contentDescription = name })
             }
-            if (source?.id == person.id) Text("Select link", Modifier.padding(bottom = 6.dp), style = Type.tiny, color = Mint)
+            if (source?.id == person.id) Text("Select link".ui(), Modifier.padding(bottom = 6.dp), style = Type.tiny, color = Mint)
         }
         if (row.paid > 0 && !active) Text(sendMoney(row.paid, split.currency), Modifier.padding(start = 8.dp),
             style = Type.number.copy(fontSize = 14.sp), color = Muted, maxLines = 1)
         when {
-            source?.id == person.id -> Tool(R.drawable.ic_link, "Cancel linking $name", tint = Mint) { startLink(person.id) }
-            eligible -> Tick(false, "Link ${split.personName(source.id)} with $name", { chooseLink(person.id) })
-            active && source == null && partners.isNotEmpty() -> Tool(R.drawable.ic_unlink, "Unlink $name from ${partners.joinToString { split.personName(it.id) }}",
+            source?.id == person.id -> Tool(R.drawable.ic_link, ui("Cancel linking @1", name), tint = Mint) { startLink(person.id) }
+            eligible -> Tick(false, ui("Link @1 with @2", split.personName(source.id), name), { chooseLink(person.id) })
+            active && source == null && partners.isNotEmpty() -> Tool(R.drawable.ic_unlink, ui("Unlink @1 from @2", name, partners.joinToString { split.personName(it.id) }),
                 enabled = !split.locked, tint = Danger) { controller.unlink(person.id) }
-            active && source == null -> Tool(R.drawable.ic_link, "Link $name with someone",
+            active && source == null -> Tool(R.drawable.ic_link, ui("Link @1 with someone", name),
                 enabled = !split.locked && others.isNotEmpty(), tint = Mint) { startLink(person.id) }
         }
-        Tool(R.drawable.ic_cash, "Add expense paid by $name", enabled = !split.locked, tint = Mint) { controller.addExpense(person.id) }
-        if (active && source == null) Tool(R.drawable.ic_close, "Remove $name", enabled = !split.locked, tint = Faint) { controller.removePerson(person.id) }
+        Tool(R.drawable.ic_cash, ui("Add expense paid by @1", name), enabled = !split.locked, tint = Mint) { controller.addExpense(person.id) }
+        if (active && source == null) Tool(R.drawable.ic_close, ui("Remove @1", name), enabled = !split.locked, tint = Faint) { controller.removePerson(person.id) }
     }
 }
 
@@ -454,7 +454,7 @@ private fun ExpenseRow(split: SendSplit, row: SendRow.Expense, takeFocus: Boolea
     LaunchedEffect(takeFocus) { if (takeFocus) { amountFocus.requestFocus(); keyboard?.show(); controller.focused() } }
     val valid = sendMinor(expense.amount) != null
     val editing = split.editing == expense.id
-    val label = expense.title.trim().ifBlank { expense.amount.ifBlank { "this expense" } }
+    val label = expense.title.trim().ifBlank { expense.amount.ifBlank { "this expense".ui() } }
     Column(Modifier.fillMaxWidth()
         .background(if (editing) Raised.copy(alpha = .45f) else Color.Transparent)
         .partyBar(colors.group(row.group) ?: colors.people[row.owner])
@@ -466,18 +466,18 @@ private fun ExpenseRow(split: SendSplit, row: SendRow.Expense, takeFocus: Boolea
         Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(start = SendIndent), verticalAlignment = Alignment.CenterVertically) {
             SendField(expense.amount, "0.00", { text -> controller.expense(expense.copy(amount = text.filter { it.isDigit() || it == '.' || it == ',' }.take(16))) },
                 Type.number.copy(fontSize = 15.sp, color = if (expense.amount.isEmpty() || valid) Ink else Danger),
-                Modifier.width(110.dp).focusRequester(amountFocus).padding(vertical = 13.dp), label = "Amount",
+                Modifier.width(110.dp).focusRequester(amountFocus).padding(vertical = 13.dp), label = "Amount".ui(),
                 readOnly = split.locked, decimal = true, suffix = sendCurrency(split.currency), next = { titleFocus.requestFocus() })
-            SendField(expense.title, "What for?", { controller.expense(expense.copy(title = it)) }, Type.small.copy(color = Muted),
-                Modifier.weight(1f).focusRequester(titleFocus).padding(start = 6.dp, top = 13.dp, bottom = 13.dp), label = "Description",
+            SendField(expense.title, "What for?".ui(), { controller.expense(expense.copy(title = it)) }, Type.small.copy(color = Muted),
+                Modifier.weight(1f).focusRequester(titleFocus).padding(start = 6.dp, top = 13.dp, bottom = 13.dp), label = "Description".ui(),
                 readOnly = split.locked, next = { focus.clearFocus() })
-            Tool(R.drawable.ic_edit, "Choose who shares $label", tint = if (editing || !expense.everyone || expense.payer == null) Mint else Faint) {
+            Tool(R.drawable.ic_edit, ui("Choose who shares @1", label), tint = if (editing || !expense.everyone || expense.payer == null) Mint else Faint) {
                 controller.toggleEditing(expense.id)
             }
-            if (active) Tool(R.drawable.ic_close, "Remove expense", enabled = !split.locked, tint = Faint) { controller.removeExpense(expense.id) }
+            if (active) Tool(R.drawable.ic_close, "Remove expense".ui(), enabled = !split.locked, tint = Faint) { controller.removeExpense(expense.id) }
         }
         if (!expense.everyone && !editing) Text(
-            if (expense.members.isEmpty()) "Nobody shares this yet" else "Only " + split.ordered().filter { it.id in expense.members }.joinToString { split.personName(it.id) },
+            if (expense.members.isEmpty()) "Nobody shares this yet".ui() else "Only ".ui() + split.ordered().filter { it.id in expense.members }.joinToString { split.personName(it.id) },
             Modifier.padding(start = SendIndent, end = 16.dp, bottom = 10.dp), style = Type.tiny,
             color = if (expense.members.isEmpty()) Danger else Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
@@ -492,29 +492,29 @@ private fun SharePanel(split: SendSplit, row: SendRow.Share, colors: SendColors,
     Column(Modifier.fillMaxWidth().background(Raised.copy(alpha = .45f)).partyBar(colors.group(row.group) ?: colors.people[row.owner])
         .drawBehind { drawLine(Rule, Offset(0f, size.height), Offset(size.width, size.height), .6.dp.toPx()) }
         .padding(start = SendIndent, end = 12.dp, top = 2.dp, bottom = 6.dp)) {
-        Caps("Split between")
+        Caps("Split between".ui())
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            TagToken("Everyone", Mint, expense.everyone, label = "Share with everyone") {
+            TagToken("Everyone".ui(), Mint, expense.everyone, label = "Share with everyone".ui()) {
                 change(expense.copy(everyone = !expense.everyone, members = split.people.map { it.id }.toSet()))
             }
             people.forEach { person ->
                 val name = split.personName(person.id)
                 val included = expense.everyone || person.id in expense.members
-                TagToken(name, colors.person(person.id), included, label = "Share with $name") {
+                TagToken(name, colors.person(person.id), included, label = ui("Share with @1", name)) {
                     val members = if (expense.everyone) split.people.map { it.id }.toSet() else expense.members
                     change(expense.copy(everyone = false, members = if (included) members - person.id else members + person.id))
                 }
             }
         }
-        if (!expense.everyone && expense.members.isEmpty()) Text("Choose at least one person.", Modifier.padding(top = 8.dp), color = Danger, style = Type.small)
-        Caps("Paid by", Modifier.padding(top = 16.dp))
+        if (!expense.everyone && expense.members.isEmpty()) Text("Choose at least one person.".ui(), Modifier.padding(top = 8.dp), color = Danger, style = Type.small)
+        Caps("Paid by".ui(), Modifier.padding(top = 16.dp))
         FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             people.forEach { person ->
                 val name = split.personName(person.id)
-                TagToken(name, colors.person(person.id), expense.payer == person.id, label = "Paid by $name") { change(expense.copy(payer = person.id)) }
+                TagToken(name, colors.person(person.id), expense.payer == person.id, label = ui("Paid by @1", name)) { change(expense.copy(payer = person.id)) }
             }
         }
-        QuietButton("Done", Modifier.align(Alignment.End).padding(top = 4.dp)) { controller.toggleEditing(expense.id) }
+        QuietButton("Done".ui(), Modifier.align(Alignment.End).padding(top = 4.dp)) { controller.toggleEditing(expense.id) }
     }
 }
 
@@ -534,34 +534,34 @@ private fun SettleRow(split: SendSplit, row: SendRow.Settle, colors: SendColors,
             val paid = payment.key in split.paid
             val waiting = plan.waitingFor(payment, split.paid)
             val ready = paid || waiting.isEmpty()
-            Tick(paid, "Paid: ${who(unit.id)}", if (ready) ({ controller.paid(payment.key) }) else null,
+            Tick(paid, ui("Paid: @1", who(unit.id)), if (ready) ({ controller.paid(payment.key) }) else null,
                 Modifier.alpha(if (ready) 1f else .4f))
             Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
                 Text(buildAnnotatedString {
                     sendNames(split, unit.members, colors, paid)
                     withStyle(SpanStyle(color = if (paid) Muted else Danger)) {
-                        append(if (unit.members.size > 1) " send " else " sends ")
+                        append(if (unit.members.size > 1) " send ".ui() else " sends ".ui())
                         withStyle(SpanStyle(fontFamily = MonoFace, fontWeight = FontWeight.Medium)) {
                             append(sendMoney(payment.amount, split.currency))
                         }
                     }
-                    withStyle(SpanStyle(color = Muted)) { append(" to ") }
+                    withStyle(SpanStyle(color = Muted)) { append(" to ".ui()) }
                     sendNames(split, plan.unit(payment.to).members, colors, paid)
                 }, style = Type.small)
-                if (paid) Text("Paid", Modifier.padding(top = 3.dp), style = Type.tiny, color = Mint)
+                if (paid) Text("Paid".ui(), Modifier.padding(top = 3.dp), style = Type.tiny, color = Mint)
                 else if (waiting.isNotEmpty()) Text(buildAnnotatedString {
-                    withStyle(SpanStyle(color = Amber)) { append("After ") }
+                    withStyle(SpanStyle(color = Amber)) { append("After ".ui()) }
                     waiting.forEachIndexed { index, p ->
                         if (index > 0) append(", ")
                         sendNames(split, plan.unit(p.from).members, colors)
                     }
-                    append(if (waiting.size == 1 && plan.unit(waiting[0].from).members.size == 1) " sends" else " send")
+                    append(if (waiting.size == 1 && plan.unit(waiting[0].from).members.size == 1) " sends".ui() else " send".ui())
                 }, Modifier.padding(top = 3.dp), style = Type.tiny, color = Muted)
                 if (incoming.isNotEmpty()) Text(buildAnnotatedString {
                     withStyle(SpanStyle(color = Mint)) {
-                        append("Receives ${sendMoney(incoming.sumOf { it.amount }, split.currency)} first")
+                        append(ui("Receives @1 first", sendMoney(incoming.sumOf { it.amount }, split.currency)))
                     }
-                    append(" from ")
+                    append(" from ".ui())
                     incoming.forEachIndexed { index, p ->
                         if (index > 0) append(", ")
                         sendNames(split, plan.unit(p.from).members, colors, p.key in split.paid)
@@ -572,11 +572,11 @@ private fun SettleRow(split: SendSplit, row: SendRow.Settle, colors: SendColors,
             Column(Modifier.padding(start = 24.dp, top = 12.dp, bottom = 12.dp)) {
                 val received = incoming.isNotEmpty() && incoming.all { it.key in split.paid }
                 Text(when {
-                    unit.balance > 0 -> "${if (received) "Received" else "Receives"} ${sendMoney(unit.balance, split.currency)}"
-                    else -> "Even · nothing to send"
+                    unit.balance > 0 -> "${if (received) "Received".ui() else "Receives".ui()} ${sendMoney(unit.balance, split.currency)}"
+                    else -> "Even · nothing to send".ui()
                 }, style = Type.small.copy(fontSize = 13.sp), color = if (unit.balance > 0) Mint else Muted)
                 if (incoming.isNotEmpty()) Text(buildAnnotatedString {
-                    append("From ")
+                    append("From ".ui())
                     incoming.forEachIndexed { index, p ->
                         if (index > 0) append(", ")
                         sendNames(split, plan.unit(p.from).members, colors, p.key in split.paid)
@@ -591,13 +591,13 @@ private fun SettleRow(split: SendSplit, row: SendRow.Settle, colors: SendColors,
 @Composable
 private fun AddRow(split: SendSplit, controller: OneSendController) {
     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp)
-        .clickable(enabled = !split.locked, role = Role.Button, onClickLabel = "Add person") { controller.addPerson() }
+        .clickable(enabled = !split.locked, role = Role.Button, onClickLabel = "Add person".ui()) { controller.addPerson() }
         .drawBehind { drawLine(Rule, Offset(0f, size.height), Offset(size.width, size.height), .6.dp.toPx()) }
         .padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.width(30.dp).height(52.dp), contentAlignment = Alignment.Center) {
             Glyph(R.drawable.ic_plus, Modifier.size(18.dp), if (split.locked) Faint else Mint)
         }
-        Text("Add person", style = Type.entry, color = Faint)
+        Text("Add person".ui(), style = Type.entry, color = Faint)
     }
 }
 
@@ -611,19 +611,19 @@ private fun SettlementStatus(split: SendSplit, book: SendBook) {
                 plan != null -> {
                     val left = plan.remaining(split.paid)
                     Text(when {
-                        plan.payments.isEmpty() -> "Everyone is even"
-                        left.isEmpty() -> "All settled"
-                        else -> "${left.size} of ${plan.payments.size} sends left"
+                        plan.payments.isEmpty() -> "Everyone is even".ui()
+                        left.isEmpty() -> "All settled".ui()
+                        else -> ui("@1 of @2 sends left", left.size, plan.payments.size)
                     }, Modifier.weight(1f), style = Type.small, color = if (left.isEmpty()) Mint else Ink)
-                    if (left.isNotEmpty()) Text("${sendMoney(left.sumOf { it.amount }, split.currency)} to send", style = Type.number.copy(fontSize = 14.sp), color = Danger)
+                    if (left.isNotEmpty()) Text(ui("@1 to send", sendMoney(left.sumOf { it.amount }, split.currency)), style = Type.number.copy(fontSize = 14.sp), color = Danger)
                 }
-                book.problem != null -> Text(book.problem, Modifier.weight(1f), style = Type.small, color = Danger)
-                else -> Text("Calculating…", Modifier.weight(1f), style = Type.small, color = Muted)
+                book.problem != null -> Text(book.problem.messageText(), Modifier.weight(1f), style = Type.small, color = Danger)
+                else -> Text("Calculating…".ui(), Modifier.weight(1f), style = Type.small, color = Muted)
             }
         }
-        if (split.settle && plan != null && !plan.minimum) Text("Best found  ·  at most one send each",
+        if (split.settle && plan != null && !plan.minimum) Text("Best found  ·  at most one send each".ui(),
             Modifier.padding(start = 20.dp, top = 2.dp), style = Type.tiny, color = Faint)
-        if (split.locked) Text("Unmark paid sends to change people or amounts.", Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
+        if (split.locked) Text("Unmark paid sends to change people or amounts.".ui(), Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp),
             style = Type.tiny, color = Faint)
     }
 }
@@ -632,16 +632,16 @@ private fun SettlementStatus(split: SendSplit, book: SendBook) {
 private fun SettleButton(split: SendSplit, toggle: () -> Unit) {
     Box(Modifier.heightIn(min = 48.dp).clip(Corner)
         .background(if (split.settle) Panel else Mint).border(.6.dp, if (split.settle) Mint.copy(alpha = .6f) else Mint, Corner)
-        .toggleable(split.settle, role = Role.Switch) { toggle() }.semantics { contentDescription = "Settle" }
+        .toggleable(split.settle, role = Role.Switch) { toggle() }.semantics { contentDescription = "Settle".ui() }
         .padding(horizontal = 12.dp, vertical = 8.dp), contentAlignment = Alignment.Center) {
-        Text(if (split.settle) "Hide settle" else "Settle", color = if (split.settle) Mint else Night,
+        Text(if (split.settle) "Hide settle".ui() else "Settle".ui(), color = if (split.settle) Mint else Night,
             style = Type.small.copy(fontWeight = FontWeight.SemiBold), maxLines = 1)
     }
 }
 
 // ---------------------------------------------------------------- Pieces
 
-private fun sendAmount(minor: Long) = BigDecimal.valueOf(minor, 2).toPlainString()
+private fun sendAmount(minor: Long) = BigDecimal.valueOf(minor, 2).toPlainString().decimalDisplay()
 
 // A party's colored edge continues through its names, expenses and settlement.
 private fun Modifier.partyBar(color: Color?) = if (color == null) this else drawBehind {
@@ -678,7 +678,7 @@ private fun SendField(value: String, hint: String, change: (String) -> Unit, sty
 private fun CurrencyField(value: String, change: (String) -> Unit) {
     val style = Type.number.copy(color = Mint)
     BasicTextField(value, { text -> change(text.filterNot { it.isWhitespace() }.take(8)) },
-        Modifier.width(IntrinsicSize.Min).widthIn(min = 28.dp).semantics { contentDescription = "Currency" },
+        Modifier.width(IntrinsicSize.Min).widthIn(min = 28.dp).semantics { contentDescription = "Currency".ui() },
         singleLine = true, textStyle = style, cursorBrush = SolidColor(Mint),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.None, imeAction = ImeAction.Done),
         decorationBox = { inner -> Box {

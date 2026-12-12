@@ -31,7 +31,7 @@ internal fun KeepManager(vm: ChatViewModel, dismiss: () -> Unit, keep: KeepSync 
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
             Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tool(R.drawable.ic_back, "Close Google Keep", tint = Ink, action = dismiss)
+                Tool(R.drawable.ic_back, "Close Google Keep".ui(), tint = Ink, action = dismiss)
                 Text("Google Keep", Modifier.weight(1f), color = Ink, style = Type.heading)
             }
             KeepSyncScreen(vm, keep, initialLocalId)
@@ -88,36 +88,36 @@ internal fun KeepSyncScreen(vm: ChatViewModel, keep: KeepSync = vm.keep, initial
                     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(state.email, Modifier.weight(1f), color = Muted, style = Type.small, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         if (state.busy) CircularProgressIndicator(Modifier.size(14.dp), color = Mint, strokeWidth = 1.5.dp)
-                        Tool(R.drawable.ic_settings, "Keep credentials") { credentials = true }
+                        Tool(R.drawable.ic_settings, "Keep credentials".ui()) { credentials = true }
                     }
                 } else {
                     Column(Modifier.padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), enabled = !state.busy, singleLine = true,
-                            label = { Text("Google email") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
+                            label = { Text("Google email".ui()) }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(cookieInput, { if (!cookieInput) { cookieInput = true; token = "" } }, enabled = !state.busy, label = { Text("Sign-in cookie") })
-                            FilterChip(!cookieInput, { if (cookieInput) { cookieInput = false; token = "" } }, enabled = !state.busy, label = { Text("Master token") })
+                            FilterChip(cookieInput, { if (!cookieInput) { cookieInput = true; token = "" } }, enabled = !state.busy, label = { Text("Sign-in cookie".ui()) })
+                            FilterChip(!cookieInput, { if (cookieInput) { cookieInput = false; token = "" } }, enabled = !state.busy, label = { Text("Master token".ui()) })
                         }
                         OutlinedTextField(token, { token = it }, Modifier.fillMaxWidth(), enabled = !state.busy, singleLine = true,
-                            label = { Text(if (cookieInput) "oauth_token cookie" else "Master token") }, visualTransformation = PasswordVisualTransformation(),
+                            label = { Text(if (cookieInput) "oauth_token cookie".ui() else "Master token".ui()) }, visualTransformation = PasswordVisualTransformation(),
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                            placeholder = if (state.tokenSaved) { { Text("Saved · leave blank to keep") } } else null)
+                            placeholder = if (state.tokenSaved) { { Text("Saved · leave blank to keep".ui()) } } else null)
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            PrimaryButton("Connect", enabled = !state.busy && !cooling) { focus.clearFocus(); keep.connect(email, token, cookieInput) }
-                            QuietButton("Sign-in help") { help = true }
+                            PrimaryButton("Connect".ui(), enabled = !state.busy && !cooling) { focus.clearFocus(); keep.connect(email, token, cookieInput) }
+                            QuietButton("Sign-in help".ui()) { help = true }
                             if (state.tokenSaved) {
-                                QuietButton("Forget", color = Muted, enabled = !state.busy) { token = ""; keep.forget() }
-                                Tool(R.drawable.ic_close, "Close credentials") { credentials = false }
+                                QuietButton("Forget".ui(), color = Muted, enabled = !state.busy) { token = ""; keep.forget() }
+                                Tool(R.drawable.ic_close, "Close credentials".ui()) { credentials = false }
                             }
                         }
                     }
                 }
-                state.error?.let { Text(it, color = Danger, style = Type.small, modifier = Modifier.padding(vertical = 8.dp)) }
-                if (cooling) Text("Retry in ${(state.retryAt - now + 999) / 1000}s", color = Muted, style = Type.small)
+                state.error?.let { Text(it.messageText(), color = Danger, style = Type.small, modifier = Modifier.padding(vertical = 8.dp)) }
+                if (cooling) Text(ui("Retry in @1s", (state.retryAt - now + 999) / 1000), color = Muted, style = Type.small)
                 if (state.tokenSaved) {
-                    PlainField(query, { query = it }, "Search Keep", Modifier.fillMaxWidth())
+                    PlainField(query, { query = it }, "Search Keep".ui(), Modifier.fillMaxWidth())
                     Hairline()
-                    if (rows.isEmpty() && !state.busy) Text(if (state.catalogLoaded) "No matching notes or lists" else "Loading Keep…",
+                    if (rows.isEmpty() && !state.busy) Text(if (state.catalogLoaded) "No matching notes or lists".ui() else "Loading Keep…".ui(),
                         Modifier.padding(vertical = 20.dp), color = Muted, style = Type.small)
                 }
             }
@@ -131,7 +131,7 @@ internal fun KeepSyncScreen(vm: ChatViewModel, keep: KeepSync = vm.keep, initial
                 NoteOverviewEntry(note, Modifier.toggleable(selected, enabled = !pending && notes.ready && (!cooling || selected), role = Role.Checkbox) {
                     keep.setSelected(choice.id, it)
                 }, indicators = {
-                    Tick(selected, note.heading, null, Modifier.padding(start = 6.dp).size(24.dp))
+                    Tick(selected, note.displayHeading, null, Modifier.padding(start = 6.dp).size(24.dp))
                 }, photos = {
                     if (note.photos.isNotEmpty()) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         note.photos.take(2).forEach { PhotoImage(vm.notes.image(it), it.name, Modifier.size(46.dp), 112) }
@@ -146,33 +146,33 @@ internal fun KeepSyncScreen(vm: ChatViewModel, keep: KeepSync = vm.keep, initial
                         notes.catalog.filter { it.name in note.tags }.forEach { TagInline(it.label, Color(it.color)) }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        state.entryErrors[choice.id]?.let { Text(it, color = Danger, style = Type.small) }
-                        if (choice.id in state.conflicts) QuietButton("Review conflicting edits") { reviewing = choice.id }
+                        state.entryErrors[choice.id]?.let { Text(it.messageText(), color = Danger, style = Type.small) }
+                        if (choice.id in state.conflicts) QuietButton("Review conflicting edits".ui()) { reviewing = choice.id }
                     }
                 }
                 Hairline()
             }
         }
     }
-    if (help) AlertDialog(onDismissRequest = { help = false }, containerColor = Panel, title = { Text("Google sign-in") }, text = {
+    if (help) AlertDialog(onDismissRequest = { help = false }, containerColor = Panel, title = { Text("Google sign-in".ui()) }, text = {
         Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("On a computer, sign in to Google EmbeddedSetup and accept. The final page may keep loading.")
-            Text("In browser developer tools → Application → Cookies → accounts.google.com, copy oauth_token. Paste it here with the same Google email and tap Connect.")
-            Text("The app exchanges the cookie and saves the master token encrypted on this device. Treat both like your Google password.", color = Muted)
-            QuietButton("Open Google sign-in") { uri.openUri("https://accounts.google.com/EmbeddedSetup") }
+            Text("On a computer, sign in to Google EmbeddedSetup and accept. The final page may keep loading.".ui())
+            Text("In browser developer tools → Application → Cookies → accounts.google.com, copy oauth_token. Paste it here with the same Google email and tap Connect.".ui())
+            Text("The app exchanges the cookie and saves the master token encrypted on this device. Treat both like your Google password.".ui(), color = Muted)
+            QuietButton("Open Google sign-in".ui()) { uri.openUri("https://accounts.google.com/EmbeddedSetup") }
         }
-    }, confirmButton = { QuietButton("Done") { help = false } })
+    }, confirmButton = { QuietButton("Done".ui()) { help = false } })
     val id = reviewing
     val remote = state.conflicts[id]
     val link = links[id]
     if (id != null && remote != null && link != null) AlertDialog(onDismissRequest = { reviewing = null }, containerColor = Panel,
-        title = { Text("Conflicting edits") }, text = {
+        title = { Text("Conflicting edits".ui()) }, text = {
             SelectionContainer { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("App", color = Muted)
                 Text(notes.notes.find { it.id == link.localId }?.keepContent(link.itemIds)?.let { "${it.title}\n${it.preview}" }.orEmpty(), color = Ink)
                 Text("Google Keep", color = Muted)
                 Text("${remote.title}\n${remote.preview}", color = Ink)
             } }
-        }, confirmButton = { QuietButton("Use app version", enabled = !state.busy && !cooling) { keep.resolve(id, "local"); reviewing = null } },
-        dismissButton = { QuietButton("Use Keep version", enabled = !state.busy && !cooling) { keep.resolve(id, "remote"); reviewing = null } })
+        }, confirmButton = { QuietButton("Use app version".ui(), enabled = !state.busy && !cooling) { keep.resolve(id, "local"); reviewing = null } },
+        dismissButton = { QuietButton("Use Keep version".ui(), enabled = !state.busy && !cooling) { keep.resolve(id, "remote"); reviewing = null } })
 }

@@ -23,7 +23,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-internal fun diagnosticDuration(ms: Long): String = String.format(Locale.ROOT, "%.2f s", ms / 1000.0)
+internal fun diagnosticDuration(ms: Long): String = String.format(AppLanguage.locale, "%.2f s", ms / 1000.0)
 internal fun diagnosticDate(ms: Long): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss Z", Locale.ROOT).format(Date(ms))
 internal fun ModelFile.diagnosticRuntime() = if (uri.scheme == "codex") "Codex (remote)" else
     "${name.take(100)} · ${if (gguf) "GGUF" else "LiteRT"} · MTP requested ${if (mtp) "on" else "off"}" +
@@ -96,7 +96,7 @@ internal class BatteryDiagnostics(private val context: Context, scope: Coroutine
         val plugged = status?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)?.takeIf { it >= 0 }?.let { it != 0 }
         val temperature = status?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeUnless { it == Int.MIN_VALUE }
         mutableSample.value = listOfNotNull(percent?.let { "$it%" }, plugged?.let { if (it) "plugged in" else "unplugged" },
-            temperature?.let { String.format(Locale.ROOT, "%.1f °C", it / 10.0) }).joinToString(" · ").ifEmpty { "Battery readings unavailable" }
+            temperature?.let { String.format(AppLanguage.locale, "%.1f °C", it / 10.0) }).joinToString(" · ").ifEmpty { "Battery readings unavailable" }
         if (s.recording) {
             samples.addLast(JSONObject().put("at", System.currentTimeMillis()).put("reason", reason).put("pid", Process.myPid())
                 .put("percent", percent ?: JSONObject.NULL).put("plugged", plugged ?: JSONObject.NULL)
@@ -114,29 +114,29 @@ internal class BatteryDiagnostics(private val context: Context, scope: Coroutine
         val gauges = synchronized(this) { samples.map { it.toString() } }
         val version = context.packageManager.getPackageInfo(context.packageName, 0).versionName
         return buildString {
-            appendLine("Sir Knote battery diagnostics v1")
-            appendLine("Exported: ${diagnosticDate(System.currentTimeMillis())}")
-            appendLine("App: $version · Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
-            appendLine("Selected: ${model?.diagnosticRuntime() ?: "no model"}")
-            appendLine("Since: ${diagnosticDate(s.since)} · recording: ${s.recording}")
-            appendLine("Observed process lifetime: foreground ${diagnosticDuration(s.foregroundMs)}, background ${diagnosticDuration(s.backgroundMs)}")
-            appendLine("Process CPU time observed while recording: ${diagnosticDuration(synchronized(this@BatteryDiagnostics) { cpuMs })}")
-            appendLine("Durations are elapsed work, not CPU time or measured energy. Nested/parallel work overlaps; do not add rows to estimate battery share.")
-            appendLine("Background means Activity stopped. Time while the process is dead or recording is paused is excluded. Tokens are reported by completed model calls; cancelled calls may have unreported tokens.")
-            appendLine("Battery gauges describe the whole phone, not this app. UID byte counters include all app traffic since boot. HTTP body sizes exclude headers/TLS; received bodies are decoded, not wire bytes. Sizes may be unavailable for failures.")
-            appendLine("Keep policy in this build: foreground sync; linked-note changes wait 900 ms; no periodic polling; catalog freshness ${KEEP_SYNC_INTERVAL / 60_000} min. Retry cooldowns depend on failures/server response.")
-            appendLine("Preparation policy in this build: optional model work settles ${PREPARATION_SETTLE_MS / 1000} s; started shopping sorts finish across navigation/backgrounding and save results for 7 days; explicit actions start immediately.")
-            appendLine("No prompts, note content, note IDs, account addresses, URLs, credentials or raw errors are recorded.")
-            appendLine("\nTOTALS (completed/stopped operations; includes zero-work cache/outcome events)")
+            appendLine("Sir Knote battery diagnostics v1".ui())
+            appendLine(ui("Exported: @1", diagnosticDate(System.currentTimeMillis())))
+            appendLine(ui("App: @1 · Android @2 (API @3) · @4 @5", version, Build.VERSION.RELEASE, Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL))
+            appendLine(ui("Selected: @1", model?.diagnosticRuntime()?.displayRuntime() ?: "no model".ui()))
+            appendLine(ui("Since: @1 · recording: @2", diagnosticDate(s.since), s.recording))
+            appendLine(ui("Observed process lifetime: foreground @1, background @2", diagnosticDuration(s.foregroundMs), diagnosticDuration(s.backgroundMs)))
+            appendLine(ui("Process CPU time observed while recording: @1", diagnosticDuration(synchronized(this@BatteryDiagnostics) { cpuMs })))
+            appendLine("Durations are elapsed work, not CPU time or measured energy. Nested/parallel work overlaps; do not add rows to estimate battery share.".ui())
+            appendLine("Background means Activity stopped. Time while the process is dead or recording is paused is excluded. Tokens are reported by completed model calls; cancelled calls may have unreported tokens.".ui())
+            appendLine("Battery gauges describe the whole phone, not this app. UID byte counters include all app traffic since boot. HTTP body sizes exclude headers/TLS; received bodies are decoded, not wire bytes. Sizes may be unavailable for failures.".ui())
+            appendLine(ui("Keep policy in this build: foreground sync; linked-note changes wait 900 ms; no periodic polling; catalog freshness @1 min. Retry cooldowns depend on failures/server response.", KEEP_SYNC_INTERVAL / 60_000))
+            appendLine(ui("Preparation policy in this build: optional model work settles @1 s; started shopping sorts finish across navigation/backgrounding and save results for 7 days; explicit actions start immediately.", PREPARATION_SETTLE_MS / 1000))
+            appendLine("No prompts, note content, note IDs, account addresses, URLs, credentials or raw errors are recorded.".ui())
+            appendLine("\nTOTALS (completed/stopped operations; includes zero-work cache/outcome events)".ui())
             appendLine("category | runtime | calls | cancelled | failed | interrupted | work_ms | background_ms | wait_ms | input_tokens | output_tokens | http_calls | http_ms | body_sent | body_received")
-            s.totals.sortedByDescending { it.workMs }.forEach { t -> appendLine(listOf(t.category, t.runtime, t.calls,
+            s.totals.sortedByDescending { it.workMs }.forEach { t -> appendLine(listOf(t.category.ui(), t.runtime.displayRuntime(), t.calls,
                 t.cancelled, t.failed, t.interrupted, t.workMs, t.backgroundMs, t.waitMs, t.input, t.output,
                 t.httpCalls, t.httpMs, t.sent, t.received).joinToString(" | ")) }
-            appendLine("\nRUNNING")
+            appendLine("\nRUNNING".ui())
             s.running.forEach { appendLine(it.json().toString()) }
-            appendLine("\nRECENT OPERATIONS (last 160; cumulative totals survive history eviction)")
+            appendLine("\nRECENT OPERATIONS (last 160; cumulative totals survive history eviction)".ui())
             s.recent.forEach { appendLine(it.json().toString()) }
-            appendLine("\nBATTERY / PROCESS SAMPLES (last 60, sampled on lifecycle changes and manual refresh)")
+            appendLine("\nBATTERY / PROCESS SAMPLES (last 60, sampled on lifecycle changes and manual refresh)".ui())
             gauges.forEach(::appendLine)
         }
     }

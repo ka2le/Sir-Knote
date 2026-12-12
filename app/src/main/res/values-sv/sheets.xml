@@ -1,0 +1,4 @@
+<resources>
+    <!-- Material's Swedish close_sheet refers to a spreadsheet. -->
+    <string name="close_sheet">Stäng panelen</string>
+</resources>

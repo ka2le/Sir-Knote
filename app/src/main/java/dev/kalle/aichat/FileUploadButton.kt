@@ -35,25 +35,25 @@ internal fun FileUploadButton(enabled: Boolean = true, images: Boolean = true,
             upload(listOf(photoUri(photo)))
         } else {
             photo?.delete()
-            if (saved) cameraError = "The camera did not save a photo. Try Camera again."
+            if (saved) cameraError = "The camera did not save a photo. Try Camera again.".ui()
         }
     }
     Box {
         TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
-            tooltip = { PlainTooltip { Text("Upload files") } }, state = rememberTooltipState()) {
-            Tool(R.drawable.ic_upload, "Upload files", enabled = enabled) { menu = true }
+            tooltip = { PlainTooltip { Text("Upload files".ui()) } }, state = rememberTooltipState()) {
+            Tool(R.drawable.ic_upload, "Upload files".ui(), enabled = enabled) { menu = true }
         }
         Menu(menu, { menu = false }) {
-            if (images) MenuAction("Image") {
+            if (images) MenuAction("Image".ui()) {
                 menu = false; beforePick()
                 image.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             }
-            MenuAction("File") { menu = false; beforePick(); files.launch(arrayOf("*/*")) }
-            if (images) MenuAction("Camera") {
+            MenuAction("File".ui()) { menu = false; beforePick(); files.launch(arrayOf("*/*")) }
+            if (images) MenuAction("Camera".ui()) {
                 menu = false; beforePick()
                 try {
                     val directory = File(context.cacheDir, "camera-uploads").apply {
-                        check(mkdirs() || isDirectory) { "Could not prepare photo storage" }
+                        check(mkdirs() || isDirectory) { "Could not prepare photo storage".ui() }
                     }
                     val cutoff = System.currentTimeMillis() - 24 * 60 * 60 * 1000L
                     directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach { it.delete() }
@@ -62,14 +62,14 @@ internal fun FileUploadButton(enabled: Boolean = true, images: Boolean = true,
                     camera.launch(photoUri(photo))
                 } catch (e: Exception) {
                     cameraPath?.let { File(it).delete() }; cameraPath = null
-                    cameraError = if (e is ActivityNotFoundException) "No camera app is available. Install or enable a camera app, then try Camera again."
-                        else "Could not open the camera. Try Camera again.\n${e.localizedMessage.orEmpty()}"
+                    cameraError = if (e is ActivityNotFoundException) "No camera app is available. Install or enable a camera app, then try Camera again.".ui()
+                        else ui("Could not open the camera. Try Camera again.\n@1", e.localizedMessage.orEmpty())
                 }
             }
         }
     }
     cameraError?.let { message ->
-        AlertDialog(onDismissRequest = { cameraError = null }, title = { Text("Camera") },
+        AlertDialog(onDismissRequest = { cameraError = null }, title = { Text("Camera".ui()) },
             text = { Text(message) }, confirmButton = { TextButton(onClick = { cameraError = null }) { Text("OK") } })
     }
 }

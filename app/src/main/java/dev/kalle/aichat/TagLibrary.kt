@@ -46,31 +46,31 @@ internal fun TagLibrary(vm: ChatViewModel, dismiss: () -> Unit) {
             else holder.SaveableStateProvider("overview") {
                 var query by rememberSaveable { mutableStateOf("") }
                 Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Tool(R.drawable.ic_back, "Return from tags", tint = Ink, action = leave)
-                    Text("Tags", Modifier.weight(1f), style = Type.display, color = Ink)
-                    Tool(R.drawable.ic_plus, "New tag", enabled = state.ready, tint = Mint) {
+                    Tool(R.drawable.ic_back, "Return from tags".ui(), tint = Ink, action = leave)
+                    Text("Tags".ui(), Modifier.weight(1f), style = Type.display, color = Ink)
+                    Tool(R.drawable.ic_plus, "New tag".ui(), enabled = state.ready, tint = Mint) {
                         val names = state.catalog.map { it.name }.toSet()
-                        var name = "Untitled tag"
+                        var name = "Untitled tag".ui()
                         var index = 2
-                        while (name in names) name = "Untitled tag ${index++}"
+                        while (name in names) name = ui("Untitled tag @1", index++)
                         vm.notes.addTag(name, starterTags[state.catalog.size % starterTags.size].color)?.let { added ->
                             editing = vm.notes.ui.value.catalog.first { it.name == added }.id
                         }
                     }
                 }
-                PlainField(query, { query = it }, "Search", Modifier.fillMaxWidth().padding(horizontal = 20.dp))
+                PlainField(query, { query = it }, "Search".ui(), Modifier.fillMaxWidth().padding(horizontal = 20.dp))
                 Hairline()
                 val visible = state.catalog.filter { tag ->
                     listOf(tag.name, tag.shorthand, tag.meaning, tag.titleDraft.orEmpty()).any { it.contains(query.trim(), true) }
                 }
                 if (visible.isEmpty()) Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Nothing matches", color = Faint, style = Type.small)
+                    Text("Nothing matches".ui(), color = Faint, style = Type.small)
                 } else LazyVerticalGrid(columns = GridCells.Fixed(2), modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 40.dp)) {
                     items(visible, key = { it.id }) { entry ->
-                        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open tag") { editing = entry.id }) {
+                        Column(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "Open tag".ui()) { editing = entry.id }) {
                             Column(Modifier.padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 14.dp)) {
                                 Text((entry.titleDraft ?: entry.name).ifBlank { entry.name }, color = Ink, style = Type.entry, maxLines = 3, overflow = TextOverflow.Ellipsis)
-                                if (entry.loose) Text("Loose tag", Modifier.padding(top = 5.dp), color = Muted, style = Type.small)
+                                if (entry.loose) Text("Loose tag".ui(), Modifier.padding(top = 5.dp), color = Muted, style = Type.small)
                                 if (entry.meaning.isNotEmpty()) Text(entry.meaning, Modifier.padding(top = 5.dp), color = Muted,
                                     style = Type.small, maxLines = 3, overflow = TextOverflow.Ellipsis)
                                 Box(Modifier.padding(top = 9.dp)) { TagInline(entry.label, Color(entry.color)) }
@@ -94,12 +94,12 @@ private fun TagEditor(tag: NoteTag, catalog: List<NoteTag>, leave: () -> Unit, c
     val bodyFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     Row(Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Tool(R.drawable.ic_back, "Save and return to tags", tint = Ink) { focus.clearFocus(); leave() }
+        Tool(R.drawable.ic_back, "Save and return to tags".ui(), tint = Ink) { focus.clearFocus(); leave() }
         Spacer(Modifier.weight(1f))
         Box {
-            Tool(R.drawable.ic_more, "Tag options") { menu = true }
+            Tool(R.drawable.ic_more, "Tag options".ui()) { menu = true }
             Menu(menu, { menu = false }) {
-                MenuAction("Delete", color = Danger) { menu = false; focus.clearFocus(); delete() }
+                MenuAction("Delete".ui(), color = Danger) { menu = false; focus.clearFocus(); delete() }
             }
         }
     }
@@ -108,13 +108,13 @@ private fun TagEditor(tag: NoteTag, catalog: List<NoteTag>, leave: () -> Unit, c
     }, contentPadding = PaddingValues(bottom = 40.dp)) {
         item(key = "header") {
             Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp)) {
-                NoteField(title, "Title", { text ->
+                NoteField(title, "Title".ui(), { text ->
                     val valid = text.isNotBlank() && catalog.none { other -> other.id != tag.id && other.name.equals(text.trim(), true) }
                     change(tag.copy(name = if (valid) text.trim() else tag.name, titleDraft = text))
                 }, Type.title.copy(color = Ink), Modifier.fillMaxWidth(), next = { bodyFocus.requestFocus() })
-                if (invalid) Text(if (duplicate) "That tag name is already in use" else "A tag needs a name", color = Danger, style = Type.tiny)
+                if (invalid) Text(if (duplicate) "That tag name is already in use".ui() else "A tag needs a name".ui(), color = Danger, style = Type.tiny)
                 Row(Modifier.padding(top = 6.dp)) {
-                    listOf(false to "Configured", true to "Loose").forEach { (loose, label) ->
+                    listOf(false to "Configured".ui(), true to "Loose".ui()).forEach { (loose, label) ->
                         Row(Modifier.weight(1f).selectable(tag.loose == loose, role = Role.RadioButton) { change(tag.copy(loose = loose)) },
                             verticalAlignment = Alignment.CenterVertically) {
                             Tick(tag.loose == loose, "", null)
@@ -123,16 +123,16 @@ private fun TagEditor(tag: NoteTag, catalog: List<NoteTag>, leave: () -> Unit, c
                     }
                 }
                 Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Short", Modifier.padding(end = 12.dp), color = Muted, style = Type.small)
-                    NoteField(tag.shorthand, "Shorthand", { change(tag.copy(shorthand = it)) }, Type.small.copy(color = Ink), Modifier.weight(1f), singleLine = true)
+                    Text("Short".ui(), Modifier.padding(end = 12.dp), color = Muted, style = Type.small)
+                    NoteField(tag.shorthand, "Shorthand".ui(), { change(tag.copy(shorthand = it)) }, Type.small.copy(color = Ink), Modifier.weight(1f), singleLine = true)
                 }
-                ColorChoices(tag.color, "Tag", Modifier.padding(vertical = 8.dp)) { color ->
+                ColorChoices(tag.color, "Tag".ui(), Modifier.padding(vertical = 8.dp)) { color ->
                     if (color != null) change(tag.copy(color = color))
                 }
             }
         }
         item(key = "description") {
-            NoteField(tag.meaning, "Description", { change(tag.copy(meaning = it)) }, Type.body.copy(color = Ink),
+            NoteField(tag.meaning, "Description".ui(), { change(tag.copy(meaning = it)) }, Type.body.copy(color = Ink),
                 Modifier.fillMaxWidth().focusRequester(bodyFocus).padding(horizontal = 20.dp).heightIn(min = 320.dp), ruled = true)
         }
     }

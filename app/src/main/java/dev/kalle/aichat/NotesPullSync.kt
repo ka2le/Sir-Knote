@@ -21,7 +21,7 @@ internal fun Modifier.notesPullSync(enabled: Boolean, refresh: () -> Unit, hint:
             var distance = 0f
             fun update(value: Float) {
                 distance = value
-                onHint(when { value >= threshold -> "Release to sync"; value > 0 -> "Pull to sync"; else -> null })
+                onHint(when { value >= threshold -> "Release to sync".ui(); value > 0 -> "Pull to sync".ui(); else -> null })
             }
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 if (!enabled || source != NestedScrollSource.UserInput || distance == 0f || available.y >= 0) return Offset.Zero

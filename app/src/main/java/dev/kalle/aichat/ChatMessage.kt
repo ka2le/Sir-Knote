@@ -52,12 +52,12 @@ internal fun ThinkingBlock(text: String, streaming: Boolean, inspect: () -> Unit
     var expanded by rememberSaveable { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button,
-            onClickLabel = if (expanded) "Hide thinking" else "Show thinking",
+            onClickLabel = if (expanded) "Hide thinking".ui() else "Show thinking".ui(),
             onClick = { inspect(); expanded = !expanded })
-            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }
+            .semantics { stateDescription = if (expanded) "Expanded".ui() else "Collapsed".ui() }
             .heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(if (streaming) "Thinking…" else "Thoughts", color = Muted, style = Type.small)
+            Text(if (streaming) "Thinking…".ui() else "Thoughts".ui(), color = Muted, style = Type.small)
             Canvas(Modifier.size(12.dp)) {
                 val path = Path().apply {
                     if (expanded) { moveTo(size.width * .2f, size.height * .35f); lineTo(size.width * .5f, size.height * .65f); lineTo(size.width * .8f, size.height * .35f) }

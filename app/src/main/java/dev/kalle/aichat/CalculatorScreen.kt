@@ -52,16 +52,16 @@ internal fun CalculatorScreen(vm: ChatViewModel, running: Boolean, pickModel: ()
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 24.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(field, { update(it) }, Modifier.fillMaxWidth(), label = { Text("Expression or words") },
+        OutlinedTextField(field, { update(it) }, Modifier.fillMaxWidth(), label = { Text("Expression or words".ui()) },
             textStyle = Type.number.copy(fontWeight = FontWeight.Normal, fontSize = 17.sp, color = Ink),
-            placeholder = { Text("9²*(4+6  or  roten ur 12") }, minLines = 2, maxLines = 4, readOnly = running)
-        if (direct != null && direct.front != trial.input.trim()) Text("= ${direct.front}", color = Faint, style = Type.meta.copy(fontSize = 12.sp))
+            placeholder = { Text("9²*(4+6  or  roten ur 12".ui()) }, minLines = 2, maxLines = 4, readOnly = running)
+        if (direct != null && direct.front != trial.input.trim()) Text("= ${direct.front.decimalDisplay()}", color = Faint, style = Type.meta.copy(fontSize = 12.sp))
         Box(Modifier.fillMaxWidth().heightIn(min = 72.dp), contentAlignment = Alignment.CenterEnd) {
-            SelectionContainer { Text(result ?: "", color = Mint, style = Type.display.copy(fontSize = 44.sp, lineHeight = 52.sp, fontWeight = FontWeight.Normal), maxLines = 1) }
+            SelectionContainer { Text(result?.decimalDisplay() ?: "", color = Mint, style = Type.display.copy(fontSize = 44.sp, lineHeight = 52.sp, fontWeight = FontWeight.Normal), maxLines = 1) }
         }
-        if (attempted && calculation?.isFailure == true) Text(calculation.exceptionOrNull()?.message ?: "Check the expression.", color = Danger)
+        if (attempted && calculation?.isFailure == true) Text(calculation.exceptionOrNull()?.message?.messageText() ?: "Check the expression.".ui(), color = Danger)
         listOf(listOf("√", "²", "%", "⌫"), listOf("C", "(", ")", "÷"), listOf("7", "8", "9", "×"),
-            listOf("4", "5", "6", "−"), listOf("1", "2", "3", "+"), listOf("0", ".", "π", "=")).forEach { row ->
+            listOf("4", "5", "6", "−"), listOf("1", "2", "3", "+"), listOf("0", ".".decimalDisplay(), "π", "=")).forEach { row ->
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 row.forEach { label ->
                     val equals = label == "="
@@ -75,22 +75,22 @@ internal fun CalculatorScreen(vm: ChatViewModel, running: Boolean, pickModel: ()
             }
         }
         Row(Modifier.padding(top = 4.dp)) {
-            if (trial.input.isBlank()) QuietButton("Try example", enabled = !running) { vm.workedExample(Experiment.CALCULATOR) }
-            if (notes.notes.any { it.hasContent }) QuietButton("Use a note", enabled = !running) { picking = true }
+            if (trial.input.isBlank()) QuietButton("Try example".ui(), enabled = !running) { vm.workedExample(Experiment.CALCULATOR) }
+            if (notes.notes.any { it.hasContent }) QuietButton("Use a note".ui(), enabled = !running) { picking = true }
         }
         if (running) Row(verticalAlignment = Alignment.CenterVertically) {
             CircularProgressIndicator(Modifier.size(14.dp), strokeWidth = 1.5.dp, color = Mint)
-            Text(ui.status, Modifier.weight(1f).padding(start = 12.dp), color = Muted, style = Type.small)
-            QuietButton("Stop", action = vm::stop)
+            Text(ui.status.messageText(), Modifier.weight(1f).padding(start = 12.dp), color = Muted, style = Type.small)
+            QuietButton("Stop".ui(), action = vm::stop)
         } else if (direct == null && trial.input.isNotBlank()) {
-            if (ui.model == null) PrimaryButton("Choose a model for free-form text", action = pickModel)
-            else PrimaryButton("Interpret with AI", enabled = !ui.busy && trial.input.length <= PLAYGROUND_INPUT_LIMIT) { vm.runExperiment(Experiment.CALCULATOR) }
+            if (ui.model == null) PrimaryButton("Choose a model for free-form text".ui(), action = pickModel)
+            else PrimaryButton("Interpret with AI".ui(), enabled = !ui.busy && trial.input.length <= PLAYGROUND_INPUT_LIMIT) { vm.runExperiment(Experiment.CALCULATOR) }
         }
         trial.findings?.singleOrNull()?.let { finding ->
             Text(finding.back, color = Ink, style = Type.small)
-            if (finding.front.isNotBlank()) QuietButton("Use ${finding.front}") { update(TextFieldValue(finding.front, TextRange(finding.front.length))) }
+            if (finding.front.isNotBlank()) QuietButton(ui("Use @1", finding.front)) { update(TextFieldValue(finding.front, TextRange(finding.front.length))) }
         }
-        (trial.error ?: ui.error)?.let { Text(it, color = Danger) }
+        (trial.error ?: ui.error)?.let { Text(it.messageText(), color = Danger) }
     }
     if (picking) NoteSourcePicker(notes.notes, dismiss = { picking = false }) {
         update(TextFieldValue(it.playgroundText(), TextRange(it.playgroundText().length))); picking = false

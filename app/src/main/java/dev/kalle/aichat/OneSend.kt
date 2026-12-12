@@ -25,14 +25,14 @@ internal data class SendPlan(val units: List<SendUnit>, val payments: List<SendP
     fun unit(id: String) = units.first { it.id == id }
     fun report(split: SendSplit): String = buildString {
         fun label(id: String) = split.unitName(unit(id))
-        appendLine("OneSend · ${split.title.ifBlank { "Untitled split" }}")
+        appendLine("OneSend · ${split.title.ifBlank { "Untitled split".ui() }}")
         val left = remaining(split.paid)
-        appendLine("${left.size}/${payments.size} payments left · ${sendMoney(left.sumOf { it.amount }, split.currency)} left to send")
-        appendLine(if (minimum) "Minimum payments" else "Best found")
+        appendLine(ui("@1/@2 payments left · @3 left to send", left.size, payments.size, sendMoney(left.sumOf { it.amount }, split.currency)))
+        appendLine(if (minimum) "Minimum payments".ui() else "Best found".ui())
         payments.forEachIndexed { index, p ->
-            appendLine("${index + 1}. ${if (p.key in split.paid) "[Paid]" else "[ ]"} ${label(p.from)} → ${label(p.to)}: ${sendMoney(p.amount, split.currency)}")
+            appendLine("${index + 1}. ${if (p.key in split.paid) "[Paid]".ui() else "[ ]"} ${label(p.from)} → ${label(p.to)}: ${sendMoney(p.amount, split.currency)}")
             val before = payments.filter { it.to == p.from }
-            if (before.isNotEmpty()) appendLine("   Receive from ${before.joinToString { label(it.from) }} first.")
+            if (before.isNotEmpty()) appendLine(ui("   Receive from @1 first.", before.joinToString { label(it.from) }))
         }
     }.trim()
 }
@@ -61,13 +61,13 @@ internal fun SendSplit.ordered(): List<SendPerson> {
 internal fun SendSplit.partners(person: SendPerson) = people.filter { person.group != null && it.group == person.group && it.id != person.id }
 internal fun SendSplit.paidBy(id: String) = expenses.filter { it.payer == id }
 internal fun SendSplit.orphans() = expenses.filter { e -> people.none { it.id == e.payer } }
-internal fun SendSplit.personName(id: String) = people.find { it.id == id }?.name?.trim()?.ifBlank { null } ?: "Unnamed person"
+internal fun SendSplit.personName(id: String) = people.find { it.id == id }?.name?.trim()?.ifBlank { null } ?: "Unnamed person".ui()
 /** Current names for a settlement unit, so renaming after Settle never shows stale labels. */
 internal fun SendSplit.unitName(unit: SendUnit) =
     unit.members.mapNotNull { id -> people.find { it.id == id }?.name?.trim()?.ifBlank { null } }.joinToString(" + ").ifBlank { unit.names }
 /** Display groups: each person, or linked people joined with +. */
 internal fun SendSplit.partyNames(): List<String> = ordered().groupBy { it.group ?: it.id }.values
-    .map { party -> party.joinToString(" + ") { it.name.trim().ifBlank { "Unnamed" } } }
+    .map { party -> party.joinToString(" + ") { it.name.trim().ifBlank { "Unnamed".ui() } } }
 
 /** The dragged person joins the target's party. Groups left with one member dissolve. */
 internal fun SendSplit.link(source: String, target: String): SendSplit {
@@ -107,7 +107,7 @@ internal fun sendMinor(text: String): Long? {
 internal fun sendCurrency(currency: String) = currency.trim().let {
     if (it.isBlank() || it.equals("SEK", true) || it.equals("kr", true)) "kr" else it
 }
-internal fun sendMoney(amount: Long, currency: String) = "${BigDecimal.valueOf(amount, 2).toPlainString()} ${sendCurrency(currency)}"
+internal fun sendMoney(amount: Long, currency: String) = "${BigDecimal.valueOf(amount, 2).toPlainString().decimalDisplay()} ${sendCurrency(currency)}"
 
 internal fun sendUnits(split: SendSplit): List<SendUnit> {
     require(split.people.size >= 2) { "Add at least two people." }
@@ -119,7 +119,7 @@ internal fun sendUnits(split: SendSplit): List<SendUnit> {
     val fractions = ids.associateWith { BigInteger.ZERO to BigInteger.ONE }.toMutableMap()
     var total = 0L
     split.expenses.forEachIndexed { index, e ->
-        val label = e.title.ifBlank { "Expense ${index + 1}" }
+        val label = e.title.ifBlank { ui("Expense @1", index + 1) }
         val amount = requireNotNull(sendMinor(e.amount)) { "$label: enter a positive amount with up to two decimals." }
         total = Math.addExact(total, amount)
         require(total <= 9_000_000_000_000L) { "The split total is too large." }

@@ -304,7 +304,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
         check(PromptSettings(context).note(PromptTemplate.CHAT).body.endsWith("Repaired"))
         stage = "tag library and note-style editing"
         tap("Return from system prompts")
-        main { vm.showTab(WorkspaceTab.NOTES) }
+        tap("Notes")
         tap("Work") // Keep a filter active through the rename.
         tap("Settings"); tap("Tags")
         val critters = bounds(label("CrittersRobotsDragons")); val idea = bounds(label("Idea"))
@@ -324,7 +324,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
         check(vm.notes.ui.value.catalog.none { it.name == "Work" })
         check(vm.notes.ui.value.systemPrompt.contains("Work and personal projects"))
         check(!tagCatalog(vm.notes.ui.value.catalog).contains("Proj\"")) // AI receives the full name.
-        tap("Return from tags")
+        tap("Return from tags"); label("Reply statistics"); sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         label("First fixture")
         check(uiAutomation.rootInActiveWindow?.let { find(it) { n -> n.text?.toString() == "Second fixture" } } == null) {
             "Renaming lost the selected filter"
@@ -377,7 +377,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
             vm.undoPromptReset()
         }
         check(vm.promptNotes.value.getValue(PromptTemplate.CHAT).tags == setOf("Delivery", "App"))
-        tap("Return from tags")
+        tap("Return from tags"); label("Reply statistics"); sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
 
         suspend fun deletionChecks() {
             stage = "delete an assigned tag from its menu with an active filter"
@@ -401,7 +401,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
             check(vm.promptNotes.value.getValue(PromptTemplate.CHAT).tags == setOf("App"))
             check(PromptSettings(context).note(PromptTemplate.CHAT).tags == setOf("App"))
             check(!vm.notes.ui.value.systemPrompt.contains("\"Delivery\""))
-            tap("Return from tags")
+            tap("Return from tags"); label("Reply statistics"); sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
             label("First fixture"); label("Second fixture") // Removed filter no longer hides entries.
 
             stage = "delete an invalid tag draft and every remaining tag"
@@ -427,7 +427,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
             tap("New tag") // Creation still works when the catalog is empty.
             tap("Tag options"); tap("Delete")
             await { NoteStore(context).use { it.load().second.isEmpty() } }
-            tap("Return from tags")
+            tap("Return from tags"); label("Reply statistics"); sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
         }
         deletionChecks()
     } catch (error: Throwable) {

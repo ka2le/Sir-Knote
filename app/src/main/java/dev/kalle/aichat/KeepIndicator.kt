@@ -31,13 +31,13 @@ internal fun KeepIndicator(activity: KeepEntryActivity?, modifier: Modifier = Mo
         rotation
     } else 0f
     val status = when {
-        busy -> "Syncing Google Keep"
-        activity?.phase == KeepPhase.FAILED -> activity.error ?: "Google Keep sync failed"
-        success -> "Google Keep sync complete"
-        else -> "Linked to Google Keep"
+        busy -> "Syncing Google Keep".ui()
+        activity?.phase == KeepPhase.FAILED -> activity.error?.messageText() ?: "Google Keep sync failed".ui()
+        success -> "Google Keep sync complete".ui()
+        else -> "Linked to Google Keep".ui()
     }
-    Box(modifier.then(if (open != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open Google Keep", onClick = open) else Modifier)
-        .semantics { contentDescription = "Linked to Google Keep"; stateDescription = status; liveRegion = LiveRegionMode.Polite }) {
+    Box(modifier.then(if (open != null) Modifier.clickable(role = Role.Button, onClickLabel = "Open Google Keep".ui(), onClick = open) else Modifier)
+        .semantics { contentDescription = "Linked to Google Keep".ui(); stateDescription = status; liveRegion = LiveRegionMode.Polite }) {
         Glyph(R.drawable.ic_keep_sync, Modifier.fillMaxSize().rotate(angle), when {
             activity?.phase == KeepPhase.FAILED -> Danger
             success -> Color(0xFF8FB49A)

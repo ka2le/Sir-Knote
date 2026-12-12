@@ -151,7 +151,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         if (template == PromptTemplate.TAG_RETRY) mode = PromptMode.TAGS
         if (template == PromptTemplate.SORT_REQUEST) mode = PromptMode.SORT
         val previewNote = state.openNote ?: Note(checklist = template == PromptTemplate.LIST_PAGE || mode == PromptMode.SORT,
-            title = "Example note", body = "Example note text", items = listOf(CheckItem(text = "Milk"), CheckItem(text = "Apples")))
+            title = "Example note".ui(), body = "Example note text".ui(), items = listOf(CheckItem(text = "Milk".ui()), CheckItem(text = "Apples".ui())))
         val doc = when (template) {
             PromptTemplate.NOTES_PAGE -> notesDocument(state.notes)
             PromptTemplate.CHAT_PAGE -> mutable.value.chatDocument()
@@ -172,11 +172,11 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             tool != null -> tool.prompt(trials.value.getValue(tool).input.ifBlank { tool.example }, draft)
             template == PromptTemplate.TAG_RETRY -> renderPrompt(draft, mapOf("request" to tagPrompt(previewNote, notes=state.notes)))
             mode == PromptMode.TAGS -> tagPrompt(previewNote, notes=state.notes)
-            mode == PromptMode.COMPLETE -> "The unfinished text being typed"
+            mode == PromptMode.COMPLETE -> "The unfinished text being typed".ui()
             mode == PromptMode.FOLLOW_UP -> followUpInput(mutable.value.turns)
-            mode == PromptMode.CHAT -> mutable.value.draft.ifBlank { "Your next message" }
+            mode == PromptMode.CHAT -> mutable.value.draft.ifBlank { "Your next message".ui() }
             mode == PromptMode.PLAYGROUND -> Experiment.CALCULATOR.prompt(Experiment.CALCULATOR.example, promptSettings.get(PromptTemplate.CALCULATOR))
-            else -> doc.prompt(if (mode == PromptMode.SORT) "" else "Your instruction")
+            else -> doc.prompt(if (mode == PromptMode.SORT) "" else "Your instruction".ui())
         }
         return ModelRequest(mode, system, input)
     }
@@ -202,10 +202,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     private val sortPrefs = application.getSharedPreferences("saved_sorts", 0)
     private val savedSorts = SavedSortCache({ sortPrefs.getString("results", null) },
         { sortPrefs.edit().putString("results", it).apply() })
-    private var pagePrefillStop: StopRequest? = null
-    private var pagePrefillWork: Job? = null
     private val shoppingPreparations = linkedMapOf<String, ShoppingPreparation>()
-    private var completedShoppingTarget: ShoppingSortTarget? = null
     private val dismissedFollowUps = mutableMapOf<Long, List<Turn>>()
 
     val notes = NotesController(application, viewModelScope, inference)
@@ -243,64 +240,21 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             while (isActive) { delay(60_000); inference.pruneCaches() }
         }
         viewModelScope.launch {
-            val activity = combine(actionPage, taskRunning, ui.map { it.busy }.distinctUntilChanged()) { _, _, _ -> Unit }
-            combine(notes.ui, prompts, ui.map { it.model }.distinctUntilChanged(), foreground, tab) { _, _, _, _, _ -> Unit }
-                .combine(cloud.state.map { it.modelReady }.distinctUntilChanged()) { _, _ -> Unit }
-                .combine(activity) { _, _ -> Unit }.collect {
+            combine(notes.ui, prompts, ui.map { it.model }.distinctUntilChanged()) { _, _, _ -> Unit }.collect {
                 // Re-read on the main dispatcher: queued flow emissions may describe the
                 // list before the latest edit or the sheet before its confirmation.
                 val state = notes.ui.value
-                val note = state.openNote
                 val model = mutable.value.model
-                val page = actionPage.value
-                val automatic = !mutable.value.busy && !taskRunning.value && page == null
-                val allowed = automatic || (page is ActionPage.NoteEditor && page.sort)
-                val target = if (!allowed || !state.ready || !foreground.value || tab.value != WorkspaceTab.NOTES ||
-                    model == null || (model.uri.scheme == "codex" && !cloud.state.value.modelReady) ||
-                    note?.effectiveKind() != "shopping") null
-                else runCatching { shoppingSortTarget(note.id) }.getOrNull()
-                // Started sorts belong to their inputs, not the screen. Keep them across
-                // navigation/backgrounding, but stop obsolete inputs even when closed.
+                // Only an explicit Sort tap starts inference. Invalidate those requests
+                // when their inputs change, without preparing work on navigation.
                 shoppingPreparations.values.toList().forEach { pending ->
                     val current = state.notes.find { it.id == pending.target.note.id }
                         ?.takeIf { model == pending.target.model }
                         ?.let { runCatching { shoppingSortTarget(it.id) }.getOrNull() }
                     if (current?.key != pending.target.key)
                         cancelShoppingPreparation(pending.target.note.id, "list, route, context or model changed")
-                    else if (!pending.started && !pending.result.isCompleted && target?.key != pending.target.key)
-                        cancelShoppingPreparation(pending.target.note.id, "left before settling")
                 }
-                if (target != null && automatic && target.key != completedShoppingTarget?.key) prepareShoppingSort(target)
-                if (note?.effectiveKind() != "shopping" || !foreground.value || tab.value != WorkspaceTab.NOTES)
-                    completedShoppingTarget = null
             }
-        }
-        viewModelScope.launch {
-            combine(notes.ui, ui, foreground, tab, prompts) { state, chat, visible, destination, _ ->
-                val note = state.openNote
-                val model = chat.model
-                if (!state.ready || note == null || !note.hasContent || note.effectiveKind() == "shopping" || model == null || model.gguf ||
-                    model.uri.scheme == "codex" || !visible || destination != WorkspaceTab.NOTES || chat.busy) null
-                else {
-                    val doc = note.actionDocument(false)
-                    PagePrefillTarget(model, doc.promptPrefix(), listOf(PromptMode.TASK, PromptMode.ASK).associateWith { mode ->
-                        promptSettings.system(mode, state.notes, state.catalog, note.id, doc.rules)
-                    })
-                }
-            }.combine(actionPage) { target, page -> target.takeIf { page == null } }
-                .distinctUntilChanged().collect { target ->
-                    pagePrefillStop?.stop(); pagePrefillWork?.cancel()
-                    if (target != null) {
-                        val request = StopRequest().also { pagePrefillStop = it }
-                        pagePrefillWork = viewModelScope.launch {
-                            delay(PREPARATION_SETTLE_MS)
-                            try { inference.prefillPage(target, request) }
-                            catch (e: CancellationException) { request.stop(); throw e }
-                            catch (_: Exception) { /* Preparation is optional; actions report their own errors. */ }
-                            catch (_: LinkageError) { }
-                        }
-                    }
-                }
         }
         viewModelScope.launch {
             combine(ui.map { it.model to (it.busy || it.followUpRunning) }.distinctUntilChanged(), foreground, cloud.state) { runtime, visible, account ->
@@ -318,8 +272,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                 val (model, busy, hasDraft) = runtime
                 when {
                     model == null || busy -> null
-                    // Notes warm through settled page preparation or actual tagging.
-                    // Merely visiting the overview should not load a model.
+                    // Note navigation never warms action prompts or loads a model.
                     destination == WorkspaceTab.NOTES -> null
                     destination == WorkspaceTab.CHAT && !model.gguf && hasDraft -> null
                     destination == WorkspaceTab.PLAYGROUND -> WarmTarget(model, PromptMode.PLAYGROUND, promptSettings.system(PromptMode.PLAYGROUND, notes.ui.value.notes))
@@ -445,7 +398,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
 
     fun workedExample(tool: Experiment) {
         if (tool != activeExperiment.value) updateTrial(tool) {
-            Trial(input = tool.example, findings = tool.worked, exampleResult = true, resultId = newId())
+            Trial(input = tool.example.ui(), findings = tool.worked.map { Finding(it.front.ui(), it.back.ui()) }, exampleResult = true, resultId = newId())
         }
     }
 
@@ -489,7 +442,6 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         if (!keepShoppingPreparation) shoppingPreparations.values.toList().filter { !it.started && !it.result.isCompleted }
             .forEach { cancelShoppingPreparation(it.target.note.id, "another action before settling") }
         cancelFollowUp()
-        pagePrefillStop?.stop()
         warmStop?.stop()
         mutable.update { it.copy(busy = true, error = null) }
         work = viewModelScope.launch {
@@ -709,6 +661,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         if (notes.createText(text) != null) showTab(WorkspaceTab.NOTES)
     }
     suspend fun complete(input: String, stop: StopRequest): String? {
+        if (!ModelFeatures.AUTOCOMPLETE) return null
         // Automatic completions stay on-device even when Codex is enabled.
         val model = localModel ?: return null
         // The inference gate queues a settled completion behind draft prefill. Both
@@ -723,6 +676,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         catch (_: Exception) { null }
     }
     fun openTask(page: ActionPage) {
+        if (!ModelFeatures.PAGE_ACTIONS && !(page is ActionPage.NoteEditor && page.sort)) return
         closeTask()
         if (lastActionPage != page) taskResult.value = null
         lastActionPage = page
@@ -845,11 +799,11 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                     matches.fields.isEmpty() -> TaskOutcome("No rows moved.", details = matches.details)
                     else -> applyTask(page, matches.fields).copy(text = "Sorted by ${target.route.heading}.", details = matches.details)
                 }
-                completedShoppingTarget = shoppingSortTarget(page.id)
+                val completedShoppingTarget = shoppingSortTarget(page.id)
                 // Reindex classifications after applying the order so reopening the
                 // now-sorted list (including after a restart) reuses the same answer.
-                savedSorts.put(completedShoppingTarget!!.key,
-                    ShoppingSort(target.note, target.route).rebase(answer, completedShoppingTarget!!.note))
+                savedSorts.put(completedShoppingTarget.key,
+                    ShoppingSort(target.note, target.route).rebase(answer, completedShoppingTarget.note))
                 diagnostics.ledger.note("Shopping result used", "sort button", "used", target.model.diagnosticRuntime())
                 notesActivity.value = NotesActivity(if (matches.fields.isEmpty()) "No change" else "Sorted", noteId = page.id)
                 noteFailures.update { it - page.id }
@@ -887,7 +841,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     fun runTask(instruction: String, edit: Boolean) {
         val page = actionPage.value
         if (edit && page is ActionPage.NoteEditor && page.sort) runShoppingSort(page)
-        else runPageTask(instruction, edit)
+        else if (ModelFeatures.PAGE_ACTIONS) runPageTask(instruction, edit)
     }
 
     private fun runPageTask(instruction: String, edit: Boolean) = action {
@@ -1064,7 +1018,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         var lastPublish = 0L
         var metrics: Metrics? = null
         var outcome = "interrupted"
-        val warmup = if (!model.gguf && model.uri.scheme != "codex" && mutable.value.draft.isEmpty() && tab.value == WorkspaceTab.CHAT && foreground.value) {
+        val warmup = if (ModelFeatures.FOLLOW_UP && !model.gguf && model.uri.scheme != "codex" && mutable.value.draft.isEmpty() && tab.value == WorkspaceTab.CHAT && foreground.value) {
             FollowUpWarmup(followUpSystem(promptSettings.get(PromptTemplate.FOLLOW_UP), mutable.value.turns),
                 StopRequest().also { followUpWarmStop = it })
         } else null
@@ -1105,8 +1059,6 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         }
     }
     override fun onCleared() {
-        val pendingPagePrefill = pagePrefillWork
-        pagePrefillStop?.stop()
         val pendingDraftPrefill = draftPrefillWork
         val pendingFollowUp = followUpWork
         val pendingShoppingSorts = shoppingPreparations.values.map { it.result }
@@ -1121,7 +1073,6 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             pending?.join()
             pendingFollowUp?.join()
             pendingDraftPrefill?.join()
-            pendingPagePrefill?.join()
             pendingShoppingSorts.forEach { it.join() }
             try { inference.release() } finally { store.close(); diagnostics.refresh("view model closed"); diagnostics.flush() }
         }
