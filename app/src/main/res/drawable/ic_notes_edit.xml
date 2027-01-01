@@ -1,0 +1,8 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Edit note details: a curved fountain-pen nib in a washed holder. -->
+    <group android:rotation="45" android:pivotX="12" android:pivotY="12">
+        <path android:pathData="M9.5,8.2V3.2A1.4,1.4 0 0 1 10.9,1.8H13.1A1.4,1.4 0 0 1 14.5,3.2V8.2Z" android:fillColor="#3DFFFFFF"/>
+        <path android:pathData="M12,22.4C10.4,18.8 7.6,16.4 7,13L8.8,8.2H15.2L17,13C16.4,16.4 13.6,18.8 12,22.4ZM12,21.6V14.4M9.5,8.2V3.2A1.4,1.4 0 0 1 10.9,1.8H13.1A1.4,1.4 0 0 1 14.5,3.2V8.2" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+        <path android:pathData="M10.75,13.6a1.25,1.25 0 1,0 2.5,0a1.25,1.25 0 1,0 -2.5,0Z" android:fillColor="#FFFFFFFF"/>
+    </group>
+</vector>

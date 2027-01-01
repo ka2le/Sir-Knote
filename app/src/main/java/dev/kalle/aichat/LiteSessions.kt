@@ -7,13 +7,15 @@ import org.json.JSONObject
 
 internal object LiteNative {
     init { System.loadLibrary("aichat_litert") }
-    external fun open(path: ByteArray, gpu: Boolean, capacity: Int, threads: Int, mtp: Boolean, vision: Int = 0): Long
+    external fun open(path: ByteArray, gpu: Boolean, capacity: Int, threads: Int, mtp: Boolean, vision: Int = 0, cache: ByteArray? = null): Long
     external fun closeEngine(engine: Long)
     external fun engineCount(): Int
     external fun renderer(engine: Long, systemJson: ByteArray, historyJson: ByteArray, thinking: Boolean, limit: Int = 0): Long
     external fun render(renderer: Long, questionJson: ByteArray): ByteArray
     external fun closeRenderer(renderer: Long)
-    external fun session(engine: Long, limit: Int, greedy: Boolean): Long
+    external fun session(engine: Long, limit: Int, greedy: Boolean, cpu: Boolean = false,
+                         adapter: ByteArray? = null, disableMtp: Boolean = false): Long
+    external fun checkpoint(session: Long, save: Boolean)
     external fun cloneSession(session: Long): Long
     external fun closeSession(session: Long)
     external fun prefill(session: Long, text: ByteArray): Int
@@ -65,13 +67,15 @@ internal fun draftReuse(exists: Boolean, sealed: Boolean, before: String, after:
 /** These handles all belong to ONE engine. The stable session never receives unsent text. */
 @OptIn(ExperimentalApi::class)
 internal class Lite private constructor(private val engine: Long, private val capacity: Int,
-    private val thinking: Boolean, internal val backend: String, internal val mtpEnabled: Boolean) : Loaded {
+    private val thinking: Boolean, internal val backend: String, internal val mtpEnabled: Boolean,
+    private val specialists: Map<Specialist, String>) : Loaded {
+    val hasSpecialists get() = specialists.isNotEmpty()
     private val main = Lane(PromptMode.CHAT)
     private data class LaneKey(val mode: PromptMode, val system: String, val context: String)
-    private val auxiliary = RetainedCache<LaneKey, Lane>(4, 5 * 60_000L,
+    private val auxiliary = RetainedCache<LaneKey, Lane>(4, PROMPT_IDLE_MS,
         android.os.SystemClock::elapsedRealtime, Lane::close)
 
-    fun pruneCaches() = auxiliary.prune()
+    override val idleCache: RetainedCache<*, *> get() = auxiliary
 
     private inner class Lane(val mode: PromptMode, private val context: String = "") : AutoCloseable {
         var system: String? = null
@@ -85,9 +89,12 @@ internal class Lite private constructor(private val engine: Long, private val ca
         private var workingBody = ""
         private var workingTokens = intArrayOf()
         private var sealed = false
-        private val limit get() = minOf(mode.limit, capacity / 4)
+        private val specialist get() = if (hasSpecialists) Specialist.select(mode, system.orEmpty()) else null
+        private val limit get() = minOf(specialist?.limit ?: mode.limit, capacity / 4)
+        private val rewind get() = specialist == Specialist.SORT && mtpEnabled
 
-        private fun newSession() = LiteNative.session(engine, limit, mode != PromptMode.CHAT)
+        private fun newSession() = LiteNative.session(engine, limit, mode != PromptMode.CHAT, backend == "CPU",
+            specialist?.let { specialists.getValue(it).encodeToByteArray() }, hasSpecialists && specialist != Specialist.SORT)
         private fun tokens(text: String) = LiteNative.tokenize(engine, text.encodeToByteArray())
         private fun user(text: String) = JSONObject().put("role", "user").put("content", text).toString().encodeToByteArray()
         private fun template(nextSystem: String, nextHistory: List<PairText>) {
@@ -112,6 +119,11 @@ internal class Lite private constructor(private val engine: Long, private val ca
             } finally { LiteNative.closeRenderer(renderer) }
         }
         private fun prefill(session: Long, text: String, stop: StopRequest): Int {
+            // Use the training boundary. Splitting a token between calls changes the prefix.
+            if (specialist != null) {
+                stop.check()
+                return LiteNative.prefill(session, text.encodeToByteArray()).also { stop.check() }
+            }
             var offset = 0
             var count = 0
             while (offset < text.length) {
@@ -136,7 +148,14 @@ internal class Lite private constructor(private val engine: Long, private val ca
             return count
         }
         private fun discardWorking() {
-            if (working != 0L) LiteNative.closeSession(working)
+            if (working != 0L && working == stable) {
+                try { LiteNative.checkpoint(stable, false) }
+                catch (e: Throwable) {
+                    LiteNative.closeSession(stable)
+                    stable = 0; working = 0
+                    throw e
+                }
+            } else if (working != 0L) LiteNative.closeSession(working)
             working = 0; workingBody = ""; workingTokens = intArrayOf(); sealed = false
         }
         fun prepare(nextSystem: String, nextHistory: List<PairText>, fullQuestion: String,
@@ -153,6 +172,7 @@ internal class Lite private constructor(private val engine: Long, private val ca
                 val candidate = if (checkpointReused) LiteNative.cloneSession(stable) else newSession()
                 try {
                     historyAdded = prefill(candidate, if (checkpointReused) prefix.removePrefix(stableText) else prefix, stop)
+                    if (rewind) LiteNative.checkpoint(candidate, true)
                     stop.check()
                 } catch (e: Throwable) { LiteNative.closeSession(candidate); throw e }
                 discardWorking()
@@ -166,12 +186,22 @@ internal class Lite private constructor(private val engine: Long, private val ca
             if (reuse == DraftReuse.READY) {
                 return DraftPrefillResult(historyAdded, 0, checkpointReused, false, true)
             }
-            if (!appended) { discardWorking(); working = LiteNative.cloneSession(stable) }
+            if (!appended) {
+                discardWorking()
+                // MTP's verify graph cannot restore a clone of a previously swapped KV buffer.
+                working = if (rewind) stable else LiteNative.cloneSession(stable)
+            }
             var added = 0
             try {
-                added += prefill(working, if (appended) question.removePrefix(workingBody) else question, stop)
+                // One short native prefill instead of two, only at an exact token boundary.
+                val join = seal && !appended && (mode == PromptMode.TAGS || mode == PromptMode.SORT) &&
+                    (specialist != null || question.length + suffix.length <= 512) && tokenPrefix(stableTokens, fullTokens) &&
+                    tokens(question + suffix).contentEquals(fullTokens.copyOfRange(stableTokens.size, fullTokens.size))
+                val body = if (appended) question.removePrefix(workingBody) else question
+                added += prefill(working, if (join) body + suffix else body, stop)
                 workingBody = question; workingTokens = bodyTokens
-                if (seal) { added += prefill(working, suffix, stop); sealed = true }
+                if (seal && !join) added += prefill(working, suffix, stop)
+                sealed = seal
                 stop.check()
                 Log.d("AIChatCache", "LiteRT draft: history=$historyAdded draft=$added checkpoint=$checkpointReused append=$appended sealed=$sealed")
                 return DraftPrefillResult(historyAdded, added, checkpointReused, appended, sealed)
@@ -190,7 +220,7 @@ internal class Lite private constructor(private val engine: Long, private val ca
                 val m = LiteNative.metrics(active)
                 return Rates(prefillRate, m[3].validRate(), input, m[1].toInt(), m[1] >= limit)
             } finally {
-                // Decode/cancellation never mutates the saved conversation checkpoint.
+                // Restore the prefix even after cancellation. Discard a failed checkpoint.
                 discardWorking()
             }
         }
@@ -246,13 +276,14 @@ internal class Lite private constructor(private val engine: Long, private val ca
         val elapsedNanos = System.nanoTime() - started
         return lane.decode(stop, prepared.inputTokens, prepared.rate(elapsedNanos), output)
     }
-    fun runImages(context: android.content.Context, turns: List<Turn>, question: String,
+    fun runImages(context: android.content.Context, expandedTurns: List<Turn>, expandedQuestion: String,
                   attachments: List<ChatAttachment>, system: String, stop: StopRequest, output: (String) -> Unit): Rates {
-        var recent = turns
+        var recent = expandedTurns
+        fun message(text: String, files: List<ChatAttachment>) = attachmentMessage(text, files) { it.images(context) }
         while (true) {
             stop.check()
             val history = JSONArray(recent.flatMap { turn -> listOf(
-                attachmentMessage(context, turn.question, turn.attachments),
+                message(turn.question, turn.attachments),
                 JSONObject().put("role", "assistant").put("content", turn.answer)) })
             var conversation = 0L
             try {
@@ -261,7 +292,7 @@ internal class Lite private constructor(private val engine: Long, private val ca
                 val handle = conversation
                 stop.listen { LiteNative.cancelConversation(handle) }
                 stop.check()
-                val metrics = LiteNative.sendImages(handle, attachmentMessage(context, question, attachments).toString().encodeToByteArray(),
+                val metrics = LiteNative.sendImages(handle, message(expandedQuestion, attachments).toString().encodeToByteArray(),
                     LiteMessageStream(stop, output))
                 stop.check()
                 return Rates(metrics[2].validRate(), metrics[3].validRate(), metrics[0].toInt(), metrics[1].toInt(),
@@ -281,28 +312,30 @@ internal class Lite private constructor(private val engine: Long, private val ca
         finally { LiteNative.closeEngine(engine) }
     }
     companion object {
-        fun open(path: String, stop: StopRequest, mtp: Boolean): Lite {
+        fun open(path: String, stop: StopRequest, mtp: Boolean, specialists: Map<Specialist, String> = emptyMap(),
+                 includeVision: Boolean = true, cache: String? = null): Lite {
             ModelInfo.from(path).use { info ->
                 require(info is ModelInfo.Llm) { "Choose a LiteRT-LM language model." }
-                val capacity = info.maxContextTokens().takeIf { it > 0 }?.coerceAtMost(WINDOW) ?: WINDOW
+                val window = if (specialists.isEmpty()) WINDOW else 4096
+                val capacity = info.maxContextTokens().takeIf { it > 0 }?.coerceAtMost(window) ?: window
                 val supported = info.supportedBackends(Modality.TEXT)
                 val useMtp = mtp && info.hasSpeculativeDecodingSupport()
-                val vision = if (info.inputModalities().vision) info.supportedBackends(Modality.VISION).firstOrNull {
+                val vision = if (includeVision && info.inputModalities().vision) info.supportedBackends(Modality.VISION).firstOrNull {
                     it == BackendType.GPU || it == BackendType.CPU
                 }?.let { if (it == BackendType.GPU) 2 else 1 } ?: 0 else 0
                 var failure: Exception? = null
                 for (size in listOf(capacity, minOf(capacity, 4096)).distinct()) {
-                    for (gpu in listOf(true, false).filter { if (it) BackendType.GPU in supported else BackendType.CPU in supported }) {
+                    for (gpu in listOf(true, false).filter { if (it) specialists.isEmpty() && BackendType.GPU in supported else BackendType.CPU in supported }) {
                         stop.check()
                         try {
                             val handle = LiteNative.open(path.encodeToByteArray(), gpu, size,
-                                Runtime.getRuntime().availableProcessors().coerceIn(1, 4), useMtp, vision)
+                                Runtime.getRuntime().availableProcessors().coerceIn(1, 4), useMtp, vision, cache?.encodeToByteArray())
                             try {
                                 val probe = LiteNative.session(handle, minOf(PromptMode.CHAT.limit, size / 4), false)
                                 val actual = try { LiteNative.metrics(probe)[4].toInt() } finally { LiteNative.closeSession(probe) }
                                 val effective = if (actual > 0) minOf(size, actual) else size
                                 Log.d("AIChatCache", "One LiteRT C engine created: ${if (gpu) "GPU" else "CPU"}, MTP=$useMtp, capacity=$effective")
-                                return Lite(handle, effective, info.supportsThinking(), if (gpu) "GPU" else "CPU", useMtp)
+                                return Lite(handle, effective, info.supportsThinking(), if (gpu) "GPU" else "CPU", useMtp, specialists)
                             } catch (e: Throwable) { LiteNative.closeEngine(handle); throw e }
                         } catch (e: Exception) { failure = e }
                     }

@@ -6,6 +6,39 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class NotePromptsTest {
+    @Test fun onlyInstructionsAreEligibleForDiskKv() {
+        val list = auditShopping()
+        val changed = list.copy(items = list.items.reversed())
+        val a = ShoppingSort(list, auditRoute(), true)
+        val b = ShoppingSort(changed, auditRoute(), true)
+        assertEquals(a.orderSystem(), b.orderSystem())
+        assertNotEquals(a.prompt(""), b.prompt(""))
+        assertNotEquals(a.orderSystem(), ShoppingSort(list, auditRoute().copy(body = "new exception"), true).orderSystem())
+        val templates = PromptTemplate.entries.associateWith { it.system }
+        val store = auditRoute().copy(alwaysContext = true, listKind = "store_order", body = "private store route")
+        fun stable(text: String): String {
+            val notes = listOf(list.copy(alwaysContext = true, body = text, listKind = "plain"), store)
+            val (rendered, end) = prepareSystemPrompt(PromptMode.TAGS, templates, notes)
+            assertTrue(rendered.contains(text))
+            assertFalse(rendered.contains(store.body))
+            assertTrue(rendered.take(end).contains(tagCatalog(starterTags)))
+            assertEquals(contextText(notes.take(1)), rendered.drop(end))
+            val sort = assembleSystemPrompt(PromptMode.SORT, templates, notes, storeOrder = store)
+            assertFalse(sort.contains(text) || sort.contains(store.body))
+            val chat = assembleSystemPrompt(PromptMode.CHAT, templates, notes)
+            assertTrue(chat.contains(text) && chat.contains(store.body))
+            return rendered.take(end)
+        }
+        val instructions = stable("first private reference")
+        assertTrue(instructions.isNotEmpty())
+        assertFalse(instructions.contains("private reference"))
+        assertEquals(instructions, stable("second private reference"))
+        val custom = templates + (PromptTemplate.SHARED to "Here {{context}} then {{context}}")
+        val (text, end) = prepareSystemPrompt(PromptMode.TAGS, custom, listOf(store))
+        assertEquals("Here ", text.take(end))
+        assertTrue(text.indexOf(store.body) < text.indexOf(tagCatalog(starterTags)))
+    }
+
     @Test fun shoppingSectionsProduceTheUsersExpectedRouteOrder() {
         val shopping = auditShopping()
         val sort = ShoppingSort(shopping, auditRoute())
@@ -18,7 +51,8 @@ class NotePromptsTest {
         assertFalse(request.has("editable_fields"))
         assertFalse(request.has("order"))
         assertEquals(5, request.getJSONObject("products").length())
-        assertEquals("--- övrigt ---", request.getJSONObject("preserved_rows").getString("item_6"))
+        assertEquals(0, request.getJSONObject("preserved_rows").length())
+        assertFalse(request.toString().contains("övrigt"))
         for (bad in listOf("""{"order":"1,2,3,4,5,6"}""",
             """{"item_1":"Cerial","item_2":"Dairy","item_3":"Frozen veg","item_4":"Dairy"}""",
             """{"item_1":"Cerial","item_2":"Dairy","item_3":"Missing section","item_4":"Dairy","item_5":"Fruit and veg"}""")) {
@@ -107,12 +141,12 @@ class NotePromptsTest {
         val route = Note(checklist = true, listKind = "store_order", items = listOf(CheckItem(text = "Bakery")))
         val other = route.copy(id = "other", title = "Other store")
         val shopping = Note(checklist = true, listKind = "shopping", storeOrderId = route.id)
-        assertEquals(route, shoppingRoute(shopping, listOf(route, other)))
-        assertEquals(route, shoppingRoute(shopping.copy(storeOrderId = null), listOf(route)))
+        assertEquals(route, StoreOrders(listOf(route, other)).forSort(shopping))
+        assertEquals(route, StoreOrders(listOf(route)).forSort(shopping.copy(storeOrderId = null)))
         for (notes in listOf(emptyList(), listOf(other), listOf(route.copy(items = emptyList())))) {
-            assertTrue(runCatching { shoppingRoute(shopping, notes) }.isFailure)
+            assertTrue(runCatching { StoreOrders(notes).forSort(shopping) }.isFailure)
         }
-        assertTrue(runCatching { shoppingRoute(shopping.copy(storeOrderId = null), listOf(route, other)) }.isFailure)
+        assertTrue(runCatching { StoreOrders(listOf(route, other)).forSort(shopping.copy(storeOrderId = null)) }.isFailure)
     }
 
     @Test fun sortOnlyPermutesRowsAndPreservesTheirIdentitiesAndContents() {

@@ -15,20 +15,22 @@ internal data class NotesUi(
     val ready: Boolean = false, val notes: List<Note> = emptyList(), val catalog: List<NoteTag> = starterTags,
     val editor: String? = null, val tagging: String? = null, val failed: Map<String, String> = emptyMap(),
     val importing: Set<String> = emptySet(), val error: String? = null,
-    val systemPrompt: String = "", val focusNew: String? = null,
+    val systemPrompt: String = "", val focusNew: String? = null, val creating: Boolean = false,
     val history: NoteHistory = NoteHistory(),
     val lastTagged: String? = null,
     val match: NoteMatch? = null, val returnTo: String? = null, val tagsRequest: String? = null,
     val summariesOnly: Boolean = false,
     val sort: NoteSort = NoteSort.MANUAL, val discovering: Set<String> = emptySet(),
+    val defaultStoreOrderId: String? = null,
 ) {
+    val storeOrders get() = StoreOrders(notes, defaultStoreOrderId)
     val openNote get() = notes.find { it.id == editor }
     val undo get() = history.undo
     val redo get() = history.redo
 }
 internal data class NoteUndo(val label: String, val before: List<Note>, val afterIds: Set<String>, val editKey: String? = null,
                              val overview: Boolean = false, val retagging: Boolean = false, val sort: NoteSort? = null,
-                             val tagId: String? = null)
+                             val tagId: String? = null, val movedId: String? = null)
 
 private data class Save(val change: NoteChange? = null, val tag: NoteTag? = null, val related: List<NoteChange> = emptyList(),
                         val deletedTag: String? = null, val flushed: CompletableDeferred<Unit>? = null)
@@ -37,9 +39,13 @@ internal class NotesController(private val context: Context, private val scope: 
     private val store = NoteStore(context)
     private val books by lazy { BooksRepository.get(context) }
     private val reading by lazy { ReadingNotesRepository.get(context) }
+    private val food = FoodConnection.get(context)
+    internal val writerFinished = CompletableDeferred<Unit>()
+    internal val isClosing get() = closed
     private val prompts = PromptSettings(context)
     private val overviewPrefs = context.getSharedPreferences("notes_overview", Context.MODE_PRIVATE)
     private val mutable = MutableStateFlow(NotesUi(summariesOnly = overviewPrefs.getBoolean("summariesOnly", false),
+        defaultStoreOrderId = overviewPrefs.getString("defaultStoreOrderId", null),
         sort = NoteSort.entries.find { it.name == overviewPrefs.getString("sort", "") } ?: NoteSort.MANUAL))
     val ui = mutable.asStateFlow()
     private val writes = Channel<Save>(Channel.UNLIMITED)
@@ -85,11 +91,13 @@ internal class NotesController(private val context: Context, private val scope: 
         // Drain accepted edits, including the final edit when the activity closes.
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                val (notes, tags) = store.load()
-                withContext(Dispatchers.Main.immediate) {
-                    mutable.update { it.copy(notes = notes, catalog = tags, ready = true,
-                        systemPrompt = prompts.system(PromptMode.TAGS, notes, tags)) }
-                    schedule()
+                food.open(this@NotesController) {
+                    val (notes, tags) = store.load()
+                    withContext(Dispatchers.Main.immediate) {
+                        mutable.update { it.copy(notes = notes, catalog = tags, ready = true,
+                            systemPrompt = prompts.system(PromptMode.TAGS, notes, tags)) }
+                        schedule()
+                    }
                 }
                 while (true) {
                     val batch = mutableListOf(writes.receiveCatching().getOrNull() ?: break)
@@ -101,6 +109,7 @@ internal class NotesController(private val context: Context, private val scope: 
                             batch.forEach { it.flushed?.complete(Unit) }
                             break
                         } catch (e: Exception) {
+                            batch.forEach { it.flushed?.completeExceptionally(e) }
                             report("Could not save notes: ${e.localizedMessage}")
                             if (closed) return@launch
                             delay(2000)
@@ -108,8 +117,33 @@ internal class NotesController(private val context: Context, private val scope: 
                     }
                 }
             } catch (e: Exception) { report("Could not open notes: ${e.localizedMessage}") }
-            finally { store.close() }
+            finally {
+                writes.close()
+                while (true) {
+                    val pending = writes.tryReceive().getOrNull() ?: break
+                    pending.flushed?.completeExceptionally(IllegalStateException("Notes closed before the changes were saved."))
+                }
+                writerFinished.complete(Unit)
+                store.close()
+                food.detach(this@NotesController)
+            }
         }
+    }
+
+    // Called on main, just like local edits. No suspension between validating and queuing.
+    internal fun acceptFoodChange(before: Note?, next: Note): Deferred<Unit>? {
+        if (closed || find(next.id) != before) return null
+        val flushed = CompletableDeferred<Unit>()
+        check(writes.trySend(Save(NoteChange(next.id, next), flushed = flushed)).isSuccess)
+        mutable.update { state ->
+            val notes = if (before == null) listOf(next) + state.notes
+                else state.notes.map { if (it.id == next.id) next else it }
+            state.copy(notes = notes, history = state.history.without(setOf(next.id)),
+                failed = state.failed - next.id, match = state.match.takeUnless { state.editor == next.id })
+        }
+        if (mutable.value.tagging == next.id) stop?.stop()
+        if (next.alwaysContext) refreshPrompt()
+        return flushed
     }
 
     // Linked-note edits commit through the same transaction path as Readwing; ordinary notes retain their queued writer.
@@ -133,6 +167,15 @@ internal class NotesController(private val context: Context, private val scope: 
 
     private fun report(message: String) = mutable.update { it.copy(error = message) }
     fun clearError() = mutable.update { it.copy(error = null) }
+    fun collapsedSections(id: String): Set<String> =
+        overviewPrefs.getStringSet("collapsed:$id", emptySet()).orEmpty()
+    fun saveCollapsedSections(id: String, sections: Set<String>) {
+        overviewPrefs.edit().putStringSet("collapsed:$id", sections.ifEmpty { null }).apply()
+    }
+    fun showsBoxSections(note: Note) = overviewPrefs.getBoolean("boxSections:${note.id}", note.isMovingBoxes)
+    fun showBoxSections(id: String, show: Boolean) {
+        overviewPrefs.edit().putBoolean("boxSections:$id", show).apply()
+    }
     fun showSummaries(visible: Boolean) {
         overviewPrefs.edit().putBoolean("summariesOnly", visible).apply()
         mutable.update { it.copy(summariesOnly = visible) }
@@ -140,6 +183,11 @@ internal class NotesController(private val context: Context, private val scope: 
     fun sortOverview(sort: NoteSort) {
         overviewPrefs.edit().putString("sort", sort.name).apply()
         mutable.update { it.copy(sort = sort) }
+    }
+    fun setDefaultStoreOrder(id: String) {
+        if (mutable.value.storeOrders.routes.none { it.id == id }) return
+        overviewPrefs.edit().putString("defaultStoreOrderId", id).apply()
+        mutable.update { it.copy(defaultStoreOrderId = id) }
     }
     fun discoverTags(ids: List<String>) {
         val eligible = mutable.value.notes.filter { it.id in ids && it.hasContent && canTag(it) }.map { it.id }.toSet()
@@ -203,17 +251,17 @@ internal class NotesController(private val context: Context, private val scope: 
         val inherited = mutable.value.catalog.filter { it.id in tagIds }.map { it.name }.toSet()
         val note = Note(checklist = list, items = if (list) listOf(CheckItem()) else emptyList(),
             tags = inherited)
-        mutable.update { it.copy(notes = listOf(note) + it.notes, editor = note.id, focusNew = note.id, history = NoteHistory()) }
+        mutable.update { it.copy(notes = listOf(note) + it.notes, editor = note.id, focusNew = note.id, creating = true, history = NoteHistory()) }
         browsing = mutable.value.notes.sortedByDescending { it.updated }.map { it.id }
     }
     fun open(id: String, query: String = "") {
         if (find(id) == null) return
         if (mutable.value.editor != id) { leave(); checkpointVersions() }
-        // Keep this note's history when reopening it, without exposing actions for another note.
-        mutable.update { it.copy(history = it.history.forNote(id)) }
         browsing = mutable.value.notes.sortedByDescending { it.updated }.map { it.id }
         stop?.stop() // Opening any note takes priority over background model work.
-        mutable.update { it.copy(editor = id, focusNew = null, match = find(id)?.findMatch(query), returnTo = null) }
+        // Keep this note's history when reopening it, without exposing actions for another note.
+        mutable.update { it.copy(editor = id, focusNew = null, creating = false, history = it.history.forNote(id),
+            match = find(id)?.findMatch(query), returnTo = null) }
     }
     fun openBookNote(id: String, comment: String?) {
         open(id)
@@ -222,13 +270,18 @@ internal class NotesController(private val context: Context, private val scope: 
     }
     fun openRoute(id: String) {
         val parent = mutable.value.editor ?: return
-        if (find(id)?.effectiveKind() != "store_order") return
+        val route = mutable.value.storeOrders.routes.find { it.id == id } ?: return
+        if (find(id) == null) {
+            val saved = route.copy(updated = System.currentTimeMillis(), revision = 1)
+            save(Save(NoteChange(id, saved)))
+            mutable.update { it.copy(notes = listOf(saved) + it.notes) }
+        }
         open(id)
         mutable.update { it.copy(returnTo = parent) }
     }
     fun back() {
         val parent = mutable.value.returnTo
-        if (parent != null && find(parent) != null) open(parent) else leave()
+        if (parent != null && find(parent) != null) open(parent) else leave(returnToGrid = true)
     }
     fun showTags(id: String) {
         if (mutable.value.editor != id) open(id)
@@ -303,12 +356,13 @@ internal class NotesController(private val context: Context, private val scope: 
         schedule()
         return note.id
     }
-    fun leave() {
+    fun leave(returnToGrid: Boolean = false) {
         checkpointVersions()
         browsing = null
         val note = mutable.value.openNote ?: return
         val discard = !note.hasContent && note.id !in mutable.value.importing
-        if (discard) delete(note.id, offerUndo = false) else mutable.update { it.copy(editor = null, focusNew = null, match = null, returnTo = null) }
+        if (discard) delete(note.id, offerUndo = false) else mutable.update { it.copy(editor = null, focusNew = null, creating = false,
+            match = null, returnTo = null, history = it.history.forOverview(if (returnToGrid) note.id else null)) }
         if (note.alwaysContext) refreshPrompt()
         schedule()
     }
@@ -333,8 +387,13 @@ internal class NotesController(private val context: Context, private val scope: 
         if (mutable.value.editor != id) schedule()
     }
     fun item(id: String, itemId: String, transform: (CheckItem) -> CheckItem) {
-        val old = find(id)?.items?.find { it.id == itemId } ?: return
+        val note = find(id) ?: return
+        val old = note.items.find { it.id == itemId } ?: return
         val changed = transform(old)
+        if (changed.text != old.text) note.pasteFoodRows(old, changed.text)?.let { pasted ->
+            undoable(id, "Items pasted") { pasted }
+            return
+        }
         val next = if (changed.section) changed.copy(checked = false) else changed
         val editKey = when {
             next.text != old.text && next.copy(text = old.text) == old -> "item:$id:$itemId"
@@ -366,15 +425,14 @@ internal class NotesController(private val context: Context, private val scope: 
         } else ""
         val item = CheckItem(text = text, checked = !section && after != null && note.items[index - 1].checked, section = section,
             timestamp = System.currentTimeMillis().takeIf { !section && note.effectiveKind() == TimestampedList.KIND })
-        edit(id) { it.copy(items = it.items.toMutableList().apply { add(index, item) }) }
+        edit(id) {
+            val inserted = it.copy(items = it.items.toMutableList().apply { add(index, item) })
+            if (section) inserted.colorNewFoodSections(it.items) else inserted
+        }
         return item.id
     }
     fun move(id: String, source: String, target: String, after: Boolean) = edit(id) { note ->
-        val moving = note.items.find { it.id == source } ?: return@edit note
-        if (source == target || note.items.none { it.id == target && it.checked == moving.checked }) return@edit note
-        val reordered = (note.items - moving).toMutableList()
-        reordered.add(reordered.indexOfFirst { it.id == target } + if (after) 1 else 0, moving)
-        note.copy(items = reordered)
+        note.moveChecklistItem(source, target, after)
     }
     fun delete(id: String, offerUndo: Boolean = true) {
         val note = find(id) ?: return
@@ -383,6 +441,7 @@ internal class NotesController(private val context: Context, private val scope: 
         save(Save(NoteChange(id, null)))
         if (mutable.value.tagging == id) stop?.stop()
         mutable.update { it.copy(notes = it.notes.filterNot { n -> n.id == id }, editor = it.editor?.takeUnless { key -> key == id },
+            creating = it.creating && it.editor != id,
             failed = it.failed - id, focusNew = it.focusNew?.takeUnless { key -> key == id },
             history = if (offerUndo) it.history.record(NoteUndo("Note deleted", listOf(note), setOf(id), overview = true))
                 else it.history.without(setOf(id))) }
@@ -441,7 +500,7 @@ internal class NotesController(private val context: Context, private val scope: 
         val ids = before.map { it.id }.toSet()
         save(Save(related = reordered.filter { it.id in ids }.map { NoteChange(it.id, it) }))
         mutable.update { it.copy(notes = reordered,
-            history = it.history.record(NoteUndo("Notes reordered", before, ids, overview = true, sort = it.sort))) }
+            history = it.history.record(NoteUndo("Notes reordered", before, ids, overview = true, sort = it.sort, movedId = id))) }
         sortOverview(NoteSort.MANUAL)
     }
     fun undoable(id: String, label: String, placeFiles: Boolean = false, transform: (Note) -> Note) {
@@ -627,10 +686,17 @@ internal class NotesController(private val context: Context, private val scope: 
         } ?: return
         val request = StopRequest()
         val discovering = note.id in state.discovering
+        fun compactRequest(snapshot: NotesUi) =
+            if (!selected.gguf && isSpecialistBundle(selected.name) && note.needsTags && canTag(note) && !discovering &&
+                note.id !in snapshot.discovering && note.files.isEmpty() && note.photos.isEmpty() &&
+                note.noteType in setOf(NoteType.TEXT, NoteType.LIST))
+                CompactTags.from(snapshot.catalog, snapshot.notes, note.id)
+            else null
+        val compact = compactRequest(state)
         var applied = false
         var completedDiscoveries = emptySet<String>()
         val batch = tagBatch(note, state.notes.filter { it.id==note.id || (it.id!=state.editor && it.id !in state.importing && (!discovering || it.id in state.discovering)) })
-        val system = prompts.system(PromptMode.TAGS, state.notes, state.catalog)
+        val (system, promptEnd) = prompts.prepared(PromptMode.TAGS, state.notes, state.catalog, exclude = note.id)
         stop = request
         mutable.update { it.copy(tagging = note.id) }
         scope.launch {
@@ -643,33 +709,46 @@ internal class NotesController(private val context: Context, private val scope: 
                     !canPrepare(current) || (mutable.value.editor == note.id && forcedTag != note.id)) return@launch
                 val grammar = if (selected.gguf) noteSuggestionsGrammar(state.catalog,batch.byId.keys.toList()) else null
                 suspend fun classify(payload: String, reason: String = "changed note or pending backlog") = inference.generate(selected, emptyList(), payload, request,
-                    {}, {}, PromptMode.TAGS, system, grammar, diagnosticReason = reason)
-                var payload = batch.prompt()
-                val result = try {
-                    classify(payload)
+                    {}, {}, PromptMode.TAGS, system, grammar, diagnosticReason = reason, promptEnd = promptEnd)
+                suspend fun standardSuggestions(): NoteSuggestions {
+                    var payload = batch.prompt()
+                    val result = try {
+                        classify(payload)
+                    } catch (e: Exception) {
+                        if (request.stopped || e is CancellationException || !isContextLimit(e)) throw e
+                        val shorter = batch.prompt(2400)
+                        if (shorter == payload) throw e
+                        payload = shorter
+                        classify(payload, "context-limit retry")
+                    }
+                    return try {
+                        parseNoteSuggestions(result.answer, state.catalog, result.limited).forNote(note)
+                    } catch (e: Exception) {
+                        if (selected.uri.scheme == "codex" || request.stopped) throw e
+                        // One fresh local attempt for an unreadable or truncated reply.
+                        val retry = classify(renderPrompt(prompts.get(PromptTemplate.TAG_RETRY), mapOf("request" to payload)), "formatting retry")
+                        parseNoteSuggestions(retry.answer, state.catalog, retry.limited).forNote(note)
+                    }
+                }
+                var catalogOnly = compact != null
+                val suggestions = if (compact == null) standardSuggestions() else try {
+                    val result = inference.generate(selected, emptyList(), compact.prompt(note), request, {}, {},
+                        PromptMode.TAGS, compact.system(), diagnosticReason = "catalog tags")
+                    NoteSuggestions(compact.parse(result.answer, result.limited), note.summary)
                 } catch (e: Exception) {
                     if (request.stopped || e is CancellationException || !isContextLimit(e)) throw e
-                    val shorter = batch.prompt(2400)
-                    if (shorter == payload) throw e
-                    payload = shorter
-                    classify(payload, "context-limit retry")
+                    catalogOnly = false
+                    standardSuggestions()
                 }
-                val suggestions = try {
-                    parseNoteSuggestions(result.answer, state.catalog, result.limited).forNote(note)
-                } catch (e: Exception) {
-                    if (selected.uri.scheme == "codex" || request.stopped) throw e
-                    // One fresh local attempt for an unreadable or truncated reply.
-                    val retry = classify(renderPrompt(prompts.get(PromptTemplate.TAG_RETRY), mapOf("request" to payload)), "formatting retry")
-                    parseNoteSuggestions(retry.answer, state.catalog, retry.limited).forNote(note)
-                }
+                if (model != selected || compact != compactRequest(mutable.value)) return@launch
                 val latest = find(note.id)
                 if (!request.stopped && latest != null && latest.revision == note.revision &&
                     canPrepare(latest) && (mutable.value.editor != note.id || forcedTag == note.id)) {
                     val updateTags = (latest.needsTags || discovering) && canTag(latest) && latest.tags == note.tags
-                    val updateSummary = latest.needsSummary && latest.summary == note.summary
+                    val updateSummary = !catalogOnly && latest.needsSummary && latest.summary == note.summary
                     val currentState = mutable.value
                     val currentCatalog = currentState.catalog
-                    val themes = if(updateTags) batch.themes(suggestions,currentState.notes) { peer ->
+                    val themes = if(updateTags && !catalogOnly) batch.themes(suggestions,currentState.notes) { peer ->
                         canTag(peer) && (peer.id!=currentState.editor || peer.id==note.id && forcedTag==note.id) &&
                             peer.id !in currentState.importing &&
                             (peer.id==note.id || peer.needsTags || peer.autoTagEmpty || peer.id in currentState.discovering)
@@ -679,6 +758,7 @@ internal class NotesController(private val context: Context, private val scope: 
                         tags=suggestions.tags.intersect(qualified),newTags=suggestions.newTags.intersect(qualified)),currentCatalog)
                         else ResolvedTags(emptySet(),emptyList())
                     val additions = mutableMapOf<String,Set<String>>()
+                    if (updateTags && catalogOnly) additions[latest.id] = suggestions.tags
                     themes.forEach { theme ->
                         val name=resolved.names.firstOrNull { it.equals(theme.name,true) } ?: return@forEach
                         theme.notes.forEach { member -> additions[member.id]=additions[member.id].orEmpty()+name }
@@ -735,6 +815,7 @@ internal class NotesController(private val context: Context, private val scope: 
         it.copy(failed = it.failed + (id to (error.localizedMessage?.take(220) ?: "Tagging failed.")))
     }
     fun close() {
+        FloatingNoteService.close(context, this)
         booksObserver?.cancel()
         closed = true
         leave()

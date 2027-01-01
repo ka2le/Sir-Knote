@@ -8,6 +8,13 @@ internal fun Note.mergeItemUp(id: String): ListItemMerge? {
     val source = items.find { it.id == id }?.takeUnless { it.section } ?: return null
     val rows = items.filter { if (source.checked) !it.section && it.checked else it.section || !it.checked }
     val previous = rows.getOrNull(rows.indexOfFirst { it.id == id } - 1)?.takeUnless { it.section } ?: return null
+    // Backspace must not silently discard a linked recipe or row metadata.
+    if (source.recipe.isNotEmpty() || source.meta.isNotEmpty()) {
+        if (previous.text.isNotEmpty() || previous.recipe.isNotEmpty() || previous.meta.isNotEmpty()) return null
+        return ListItemMerge(items.filterNot { it.id == previous.id }, source.id, 0, files.map { file ->
+            if (file.field == "item:${previous.id}") file.copy(field = "item:${source.id}") else file
+        })
+    }
     return ListItemMerge(items.mapNotNull {
         when (it.id) {
             source.id -> null

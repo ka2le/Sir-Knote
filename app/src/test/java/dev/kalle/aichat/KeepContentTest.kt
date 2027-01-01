@@ -24,6 +24,13 @@ class KeepContentTest {
         assertTrue(updated.items[1].checked)
         assertEquals(remote, KeepContent.read(remote.json()))
     }
+    @Test fun itemConvertedToSectionInKeepColorsItsChildrenByDefault() {
+        val local = Note(checklist = true, items = listOf(CheckItem(id = "s", text = "Frozen")))
+        val remote = KeepContent("Shopping", "", listOf(KeepItem("s", "Frozen", false, true), KeepItem("i", "Peas", false)))
+        val rows = remote.applyTo(local).items
+        assertEquals(CheckItem(id = "s", text = "Frozen", section = true), rows.first())
+        assertEquals(0xFF91DBADL, listOf(rows.first().copy(sectionColor = 0xFF91DBADL), rows.last()).sectionColors()["i"])
+    }
     @Test fun sectionListsPreserveCheckedItemPositions() {
         val local = Note(checklist = true, items = listOf(CheckItem(id = "s", section = true),
             CheckItem(id = "checked", text = "Done", checked = true), CheckItem(id = "todo", text = "Next")))

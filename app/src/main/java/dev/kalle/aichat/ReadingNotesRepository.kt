@@ -239,10 +239,11 @@ internal class ReadingNotesRepository private constructor(private val context: C
         }
     }
 }
-internal fun Note.entries() = items.map { BookNotesWire.Entry(it.id,it.text,it.passage) }
-private fun Note.withEntries(rows: List<BookNotesWire.Entry>): Note {
+internal fun Note.entries() = items.map { BookNotesWire.Entry(it.id, it.text, it.passage, it.appMeta(READWING_META)) }
+internal fun Note.withEntries(rows: List<BookNotesWire.Entry>): Note {
     val existing = items.associateBy { it.id }
     return copy(items = rows.map { row ->
-        (existing[row.id] ?: CheckItem(id=row.id)).copy(text=row.text,passage=row.passage)
+        (existing[row.id] ?: CheckItem(id = row.id)).withAppMeta(READWING_META, row.meta)
+            .copy(text = row.text, passage = row.passage)
     })
 }

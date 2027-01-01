@@ -13,7 +13,7 @@ internal suspend fun CloudWorkbench.infer(turns: List<Turn>, question: String, s
     stop.check()
     val current = state.value
     check(current.modelReady) { "Continue with ChatGPT and choose an available model in Settings → Codex." }
-    val history = turns.filter { it.answer.isNotBlank() }.takeLast(32).flatMap {
+    val history = turns.flatMap {
         listOf(CloudMessage("user", it.question), CloudMessage("assistant", it.answer))
     } + CloudMessage("user", question)
     val start = SystemClock.elapsedRealtime()

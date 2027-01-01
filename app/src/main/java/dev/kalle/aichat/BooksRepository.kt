@@ -120,10 +120,11 @@ internal class BooksRepository private constructor(private val context: Context)
     }
 }
 
-internal fun Note.rows() = items.map { BooksWire.Row(it.id, it.text, it.checked) }
-private fun Note.withRows(rows: List<BooksWire.Row>): Note {
+internal fun Note.rows() = items.map { BooksWire.Row(it.id, it.text, it.checked, it.appMeta(READWING_META)) }
+internal fun Note.withRows(rows: List<BooksWire.Row>): Note {
     val existing = items.associateBy { it.id }
     return copy(items = rows.map { row ->
-        (existing[row.id] ?: CheckItem(id = row.id)).copy(text = row.text, checked = row.checked, section = false)
+        (existing[row.id] ?: CheckItem(id = row.id)).withAppMeta(READWING_META, row.meta)
+            .copy(text = row.text, checked = row.checked, section = false)
     })
 }

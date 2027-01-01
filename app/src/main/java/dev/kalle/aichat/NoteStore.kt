@@ -7,7 +7,6 @@ import android.database.sqlite.SQLiteOpenHelper
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.provider.OpenableColumns
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.util.UUID
@@ -19,6 +18,8 @@ internal data class CheckItem(
     val passage: BookNotesWire.Passage? = null,
     val timestamp: Long? = null, val timestampDraft: String? = null,
     val podcastPosition: PodcastNotesWire.Position? = null,
+    val recipe: String = "", val pantryRole: String = "", val checkedAt: Long = 0,
+    val meta: String = "", // Optional JSON object attached to this row ID, never part of its text.
 )
 internal data class Photo(val id: String, val name: String)
 internal data class NoteTag(val name: String, val color: Long, val meaning: String = "",
@@ -30,10 +31,10 @@ internal data class NoteTag(val name: String, val color: Long, val meaning: Stri
 internal enum class NoteType(val label: String) { TEXT("Note"), LIST("List"), SYSTEM_PROMPT("System prompt"), BOOK("Book notes"), PODCAST("Podcast notes") }
 
 internal val starterTags = listOf(
-    NoteTag("CrittersRobotsDragons", 0xFF91DBAD, "My board game CrittersRobotsDragons, its design, rules and development", "CRD"),
+    NoteTag("Projects", 0xFF91DBAD, "Projects, plans and their development", "Projects"),
     NoteTag("Idea", 0xFFFFCA79, "An idea, invention or possible project"),
     NoteTag("Philosophy / Shower Thought", 0xFFC5A8F5, "A reflection, philosophical question or shower thought", "Phil"),
-    NoteTag("Work", 0xFF8FBFF7, "Work topics including ERP, Webclient, sales orders and business software"),
+    NoteTag("Work", 0xFF8FBFF7, "Professional tasks, meetings and workplace projects"),
     NoteTag("App", 0xFF7AD6D2, "An app, app development or a software feature"),
     NoteTag("Game", 0xFFF6A5AE, "Board games, video games or game design"),
     NoteTag("Food", 0xFFECAA7E, "Ingredients, cooking, recipes, meals or groceries"),
@@ -57,7 +58,7 @@ internal data class Note(
     val files: List<NoteFile> = emptyList(),
 ) {
     val noteType get() = if (listKind == BookNotesWire.KIND) NoteType.BOOK else if (listKind == PodcastNotesWire.KIND) NoteType.PODCAST else if (promptTemplate != null) NoteType.SYSTEM_PROMPT else if (checklist) NoteType.LIST else NoteType.TEXT
-    val hasContent get() = title.isNotBlank() || body.isNotBlank() || items.any { it.section || it.text.isNotBlank() } || photos.isNotEmpty() || files.isNotEmpty()
+    val hasContent get() = title.isNotBlank() || body.isNotBlank() || items.any { it.section || it.text.isNotBlank() || it.meta.isNotEmpty() } || photos.isNotEmpty() || files.isNotEmpty()
     // Existing suggestions stay settled across edits and prompt/model changes.
     // Revision markers also retain an empty result explicitly accepted or undone.
     val needsTags get() = hasContent && tags.isEmpty() && revision != taggedRevision
@@ -79,52 +80,6 @@ private fun String.shortHeading(): String {
     val end = Regex("\\S+").findAll(text).take(3).takeWhile { it.range.last < 15 }
         .lastOrNull()?.range?.last?.plus(1) ?: 15
     return text.take(end)
-}
-
-private fun <T> JSONArray.mapObjects(f: (JSONObject) -> T) = List(length()) { f(getJSONObject(it)) }
-internal fun Note.encode() = JSONObject().apply {
-    put("list", checklist); put("title", title); put("body", body)
-    put("items", JSONArray(items.map { JSONObject().put("id", it.id).put("text", it.text).put("checked", it.checked)
-        .put("section", it.section).put("sectionColor", it.sectionColor ?: JSONObject.NULL).put("colorBelow", it.colorBelow).put("passage", it.passage?.json() ?: JSONObject.NULL)
-        .put("podcastPosition", it.podcastPosition?.json() ?: JSONObject.NULL)
-        .put("timestamp", it.timestamp ?: JSONObject.NULL).put("timestampDraft", it.timestampDraft ?: JSONObject.NULL) }))
-    put("photos", JSONArray(photos.map { JSONObject().put("id", it.id).put("name", it.name) }))
-    put("files", JSONArray(files.map { it.json() }))
-    put("autoTagEmpty", autoTagEmpty)
-    put("tags", JSONArray(tags)); put("rev", revision); put("tagRev", taggedRevision); put("updated", updated)
-    put("pinned", pinned); put("context", alwaysContext); put("kind", listKind); put("cards", cardView)
-    put("readingBookId", readingBookId ?: JSONObject.NULL)
-    put("podcastId", podcastId ?: JSONObject.NULL)
-    put("storeOrderId", storeOrderId ?: JSONObject.NULL)
-    put("color", color ?: JSONObject.NULL)
-    put("overviewOrder", overviewOrder ?: JSONObject.NULL)
-    put("summary", summary); put("summaryRev", summaryRevision)
-    put("summaryManual", summaryManual)
-}.toString()
-
-internal fun decodeNote(id: String, json: String): Note {
-    val j = JSONObject(json)
-    val tags = j.getJSONArray("tags")
-    return Note(id, j.getBoolean("list"), j.getString("title"), j.getString("body"),
-        j.getJSONArray("items").mapObjects {
-            val section = it.optBoolean("section")
-            CheckItem(it.getString("id"), it.getString("text"), !section && it.getBoolean("checked"), section,
-                if (it.opt("sectionColor") is Number) it.getLong("sectionColor") else null, it.optBoolean("colorBelow"), it.optJSONObject("passage")?.let(BookNotesWire::passage),
-                timestamp = if (it.opt("timestamp") is Number) it.getLong("timestamp") else null,
-                timestampDraft = it.opt("timestampDraft") as? String,
-                podcastPosition = it.optJSONObject("podcastPosition")?.let(PodcastNotesWire::position))
-        },
-        j.getJSONArray("photos").mapObjects { Photo(it.getString("id"), it.getString("name")) },
-        List(tags.length()) { tags.getString(it) }.toSet(), j.getLong("rev"), j.getLong("tagRev"), j.getLong("updated"),
-        j.optBoolean("pinned"), j.optBoolean("context"),
-        j.optString("kind", "plain").takeIf { it in setOf("plain", "shopping", "store_order", "storage", TimestampedList.KIND, BooksWire.KIND, BookNotesWire.KIND, PodcastNotesWire.KIND) } ?: "plain", j.optBoolean("cards"),
-        j.optString("storeOrderId").takeIf { j.opt("storeOrderId") is String && it.isNotBlank() },
-        color = if (j.opt("color") is Number) j.getLong("color") else null,
-        overviewOrder = if (j.opt("overviewOrder") is Number) j.getLong("overviewOrder") else null,
-        readingBookId = j.optString("readingBookId").takeIf { j.opt("readingBookId") is String && it.isNotBlank() },
-        podcastId = j.opt("podcastId") as? String,
-        summary = j.optString("summary", ""), summaryRevision = j.optLong("summaryRev", -1), autoTagEmpty = j.optBoolean("autoTagEmpty"),
-        summaryManual = j.optBoolean("summaryManual"), files = noteFiles(j.optJSONArray("files")))
 }
 
 // Derived suggestions do not change the content revision or the note's date, including linked notes.
@@ -177,8 +132,8 @@ internal class NoteStore(private val context: Context) : SQLiteOpenHelper(contex
             val repairs = mutableListOf<Note>()
             val loaded = db.rawQuery("SELECT id,data FROM note", null).use { c ->
                 buildList { while (c.moveToNext()) {
-                    val saved = decodeNote(c.getString(0), c.getString(1))
-                    val repaired = saved.withUniqueItemIds()
+                    val saved = decodeNote(c.getString(0), c.getString(1), live = true)
+                    val repaired = saved.withUniqueItemIds().prepareMovingBoxes()
                     if (repaired != saved) repairs += repaired
                     add(repaired)
                 } }
@@ -204,8 +159,26 @@ internal class NoteStore(private val context: Context) : SQLiteOpenHelper(contex
         }
         return notes.sortedByDescending { it.updated } to tags
     }
+
+    // Cold provider calls have no notes UI. Don't run load(), its repairs or image maintenance.
+    fun foodNotes(id: String?): List<Note> {
+        val sql = if (id == null) "SELECT id,data FROM note WHERE " +
+            FoodWire.kinds.joinToString(" OR ") { "data LIKE ?" } else "SELECT id,data FROM note WHERE id=?"
+        val args = if (id == null) FoodWire.kinds.map { "%\"$it\"%" }.toTypedArray() else arrayOf(id)
+        return readableDatabase.rawQuery(sql, args).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    val data = rows.getString(1)
+                    if (JSONObject(data).optString("kind") in FoodWire.kinds)
+                        add(decodeNote(rows.getString(0), data, live = true))
+                }
+            }
+        }
+    }
+
     fun write(changes: List<NoteChange>, tags: List<NoteTag>, deletedTags: Set<String> = emptySet()) {
         val db = writableDatabase
+        var foodChanged = false
         db.beginTransaction()
         try {
             // A deleted identity cannot be revived by an earlier edit in the same batch.
@@ -215,23 +188,24 @@ internal class NoteStore(private val context: Context) : SQLiteOpenHelper(contex
                 insertTag(db, tag)
             }
             changes.forEach { (id, note, _, session) ->
+                val before = db.rawQuery("SELECT data FROM note WHERE id=?", arrayOf(id)).use {
+                    if (it.moveToFirst()) decodeNote(id, it.getString(0), live = true) else null
+                }
+                if (before?.effectiveKind() in FoodWire.kinds || note?.effectiveKind() in FoodWire.kinds)
+                    foodChanged = true
                 if (note == null) db.delete("note", "id=?", arrayOf(id))
                 else {
                     // A queued ordinary edit accepted before Readwing linked this note must not erase its new identity/anchors.
-                    val linked = if(!isSourceNoteKind(note.listKind)) db.rawQuery("SELECT data FROM note WHERE id=?",arrayOf(id)).use {
-                        if(it.moveToFirst()) decodeNote(id,it.getString(0)).takeIf { n -> isSourceNoteKind(n.listKind) } else null
-                    } else null
+                    val linked = before?.takeIf { !isSourceNoteKind(note.listKind) && isSourceNoteKind(it.listKind) }
                     val saved=if(linked==null) note else note.copy(checklist=true,listKind=linked.listKind,
                         readingBookId=linked.readingBookId,podcastId=linked.podcastId,items=linked.items,revision=maxOf(note.revision,linked.revision)+1)
-                    val before = db.rawQuery("SELECT data FROM note WHERE id=?", arrayOf(id)).use {
-                        if (it.moveToFirst()) decodeNote(id, it.getString(0)) else null
-                    }
                     recordNoteVersion(db, before, saved, session)
                     db.execSQL("INSERT OR REPLACE INTO note(id,data) VALUES(?,?)", arrayOf(id, saved.encode()))
                 }
             }
             db.setTransactionSuccessful()
         } finally { db.endTransaction() }
+        if (foodChanged) runCatching { context.contentResolver.notifyChange(Uri.parse(FoodWire.URI), null, 0) }
         // Historical versions can still reference removed attachments; load() cleans orphaned files.
     }
 

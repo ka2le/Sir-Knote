@@ -10,13 +10,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import java.io.File
 
-/** Shared upload entry point for notes and chat. Picking or taking a photo imports it. */
+/** Shared upload entry point for notes and chat, each with its own icon. Picking or taking a photo imports it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun FileUploadButton(enabled: Boolean = true, images: Boolean = true,
+internal fun FileUploadButton(enabled: Boolean = true, images: Boolean = true, icon: Int = R.drawable.ic_upload, iconSize: Dp = 20.dp,
                               beforePick: () -> Unit = {}, upload: (List<Uri>) -> Unit) {
     var menu by remember { mutableStateOf(false) }
     val context = LocalContext.current
@@ -41,7 +43,7 @@ internal fun FileUploadButton(enabled: Boolean = true, images: Boolean = true,
     Box {
         TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(),
             tooltip = { PlainTooltip { Text("Upload files".ui()) } }, state = rememberTooltipState()) {
-            Tool(R.drawable.ic_upload, "Upload files".ui(), enabled = enabled) { menu = true }
+            Tool(icon, "Upload files".ui(), enabled = enabled, iconSize = iconSize) { menu = true }
         }
         Menu(menu, { menu = false }) {
             if (images) MenuAction("Image".ui()) {

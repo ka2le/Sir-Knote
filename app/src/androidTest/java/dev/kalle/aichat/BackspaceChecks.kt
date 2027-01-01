@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalFocusManager
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.first
 import java.io.File
@@ -39,6 +40,7 @@ internal fun Instrumentation.backspaceChecks(context: Context) = runBlocking {
     main { controller.open(fixture.id) }
     val activity = startActivitySync(Intent(targetContext, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
     var stage = "rendering"
+    lateinit var clearEditorFocus: () -> Unit
     fun items() = controller.ui.value.openNote!!.items
     fun find(node: AccessibilityNodeInfo, predicate: (AccessibilityNodeInfo) -> Boolean): AccessibilityNodeInfo? {
         if (predicate(node)) return node
@@ -83,6 +85,10 @@ internal fun Instrumentation.backspaceChecks(context: Context) = runBlocking {
         }
     }
     suspend fun reset(blank: Boolean = false) {
+        // End the previous input session before reusing its row IDs. In
+        // particular a delayed IME commit must not modify the next fixture.
+        main { clearEditorFocus() }
+        waitForIdleSync()
         main { controller.edit(fixture.id) { it.copy(listKind = "plain", items = if (blank) listOf(first, second.copy(text = ""), tail) else fixture.items) } }
         waitForIdleSync(); delay(200)
     }
@@ -96,6 +102,8 @@ internal fun Instrumentation.backspaceChecks(context: Context) = runBlocking {
     try {
         main { activity.setContent { SirKnoteTheme {
             val state by controller.ui.collectAsState()
+            val focus = LocalFocusManager.current
+            clearEditorFocus = { focus.clearFocus(force = true) }
             Column(Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
                 state.openNote?.let { NoteEditor(it, state, controller, {}, { _, _ -> null }) }
             }
@@ -106,7 +114,15 @@ internal fun Instrumentation.backspaceChecks(context: Context) = runBlocking {
         sendKeyDownUpSync(KeyEvent.KEYCODE_DEL)
         merged()
         capture("merged")
-        stage = "Enter still creates and focuses a row"
+        stage = "Enter at the join splits and focuses the suffix"
+        sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
+        await { items().map { it.text } == fixture.items.map { it.text } && items()[1].id != second.id }
+        node { it.isEditable && it.isFocused && it.text?.toString() == second.text }
+        main { controller.undo() }
+        stage = "Enter at the end creates and focuses a blank row"
+        select("First second", 0)
+        sendKeyDownUpSync(KeyEvent.KEYCODE_MOVE_END)
+        connection { check(it.getTextBeforeCursor(1000, 0).toString() == "First second") }
         sendKeyDownUpSync(KeyEvent.KEYCODE_ENTER)
         await { items().size == 3 && items()[0].text == "First second" && items()[1].text.isEmpty() && items()[2] == tail }
         node { it.isEditable && it.isFocused && it.text.isNullOrEmpty() }

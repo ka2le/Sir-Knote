@@ -1,16 +1,26 @@
 package dev.kalle.aichat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SearchTags(query: String, search: (String) -> Unit, catalog: List<NoteTag>,
                         filters: List<String>, sort: NoteSort? = null, sortBy: (NoteSort) -> Unit = {},
@@ -20,10 +30,19 @@ internal fun SearchTags(query: String, search: (String) -> Unit, catalog: List<N
     var filtering by remember { mutableStateOf(false) }
     var sorting by remember { mutableStateOf(false) }
     var tagQuery by rememberSaveable { mutableStateOf("") }
-    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        PlainField(query, search, "Search".ui(), Modifier.weight(1f), icon = null)
+    // Only the notes overview sorts. Its search is a slip laid on the page margin, 40 dp to look at and 48 to
+    // touch, and its keys line up with the header above; system prompts keep their labelled row.
+    val overview = sort != null
+    Row(Modifier.fillMaxWidth().padding(start = NotesMargin, end = if (overview) NotesEdge else 8.dp, bottom = if (overview) 8.dp else 0.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        val slip = if (!overview) Modifier else Modifier.drawBehind {
+            val trim = 4.dp.toPx()
+            drawRoundRect(Panel, Offset(0f, trim), Size(size.width, size.height - 2 * trim), CornerRadius(4.dp.toPx()))
+        }.padding(start = 12.dp)
+        PlainField(query, search, "Search".ui(), Modifier.weight(1f).then(slip), icon = null, underline = !overview)
         Box {
-            TextButton(onClick = { filtering = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+            if (overview) FilterKey(catalog.filter { it.id in active }) { filtering = true }
+            else TextButton(onClick = { filtering = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
                 Text(if (active.isEmpty()) "Filter".ui() else ui("Filter · @1", active.size), style = Type.small,
                     color = if (active.isEmpty()) Muted else Mint)
             }
@@ -63,10 +82,11 @@ internal fun SearchTags(query: String, search: (String) -> Unit, catalog: List<N
             }
         }
         if (sort != null) Box {
-            TextButton(onClick = { sorting = true }, contentPadding = PaddingValues(horizontal = 8.dp),
-                modifier = Modifier.semantics { contentDescription = ui("Sort notes: @1", sort.label.ui()) }) {
-                Glyph(R.drawable.ic_sort, Modifier.size(18.dp), Muted)
-                Text("Sort".ui(), Modifier.padding(start = 4.dp), style = Type.small, color = Muted)
+            val label = ui("Sort notes: @1", sort.label.ui())
+            TooltipBox(positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Below),
+                tooltip = { PlainTooltip { Text(label) } }, state = rememberTooltipState()) {
+                // Sage while the shelf is not in the order arranged by hand.
+                Tool(R.drawable.ic_notes_sort, label, tint = if (sort == NoteSort.MANUAL) Muted else Mint, iconSize = NotesIcon) { sorting = true }
             }
             Menu(sorting, { sorting = false }) {
                 NoteSort.entries.forEach { choice ->
@@ -76,6 +96,30 @@ internal fun SearchTags(query: String, search: (String) -> Unit, catalog: List<N
                         trailingIcon = { Tick(sort == choice, "", null, Modifier.size(24.dp)) })
                 }
             }
+        }
+    }
+}
+
+// An active filter wears its own tags, in the same coloured squares the notes carry,
+// instead of a count that has to be opened to be understood.
+@Composable
+private fun FilterKey(active: List<NoteTag>, open: () -> Unit) {
+    val status = if (active.isEmpty()) Modifier else Modifier.semantics {
+        contentDescription = ui("Filter · @1", active.size)
+        stateDescription = active.joinToString { it.displayName }
+    }
+    Box(Modifier.heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button, onClick = open).then(status)
+        .padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+        if (active.isEmpty()) Text("Filter".ui(), style = Type.small, color = Muted, maxLines = 1)
+        else Row(Modifier.clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            val only = active.singleOrNull()
+            if (only == null) Text("Filter".ui(), style = Type.small, color = Ink, maxLines = 1)
+            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                active.take(5).forEach { Box(Modifier.size(8.dp).background(Color(it.color), RoundedCornerShape(1.dp))) }
+            }
+            if (only != null) Text(only.label, Modifier.widthIn(max = 104.dp), style = Type.small, color = Ink,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

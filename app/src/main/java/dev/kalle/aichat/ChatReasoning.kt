@@ -29,3 +29,12 @@ internal fun chatReply(source: String): ChatReply {
 
 internal fun combinedThinking(summary: String, tagged: String): String =
     listOf(summary, tagged).filter(String::isNotBlank).joinToString("\n\n")
+
+/** Replacements commit only on success. New turns retain partial output on interruption. */
+internal suspend fun saveChatReply(
+    original: Turn?, outcome: String, answer: String, stop: StopRequest, save: suspend () -> Unit,
+): Turn? {
+    if (original != null && (outcome != "complete" || answer.isBlank() || stop.stopped)) return null
+    save()
+    return original
+}

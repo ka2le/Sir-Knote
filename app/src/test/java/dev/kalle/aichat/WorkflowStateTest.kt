@@ -35,10 +35,10 @@ class WorkflowStateTest {
     }
     @Test fun missingAndEmptyRoutesHaveDistinctRepairs() {
         val list = Note(id = "shopping", checklist = true, listKind = "shopping")
-        val missing = runCatching { shoppingRoute(list, emptyList()) }.exceptionOrNull()!!
+        val missing = runCatching { StoreOrders(emptyList()).forSort(list.copy(storeOrderId = "deleted")) }.exceptionOrNull()!!
         assertEquals(NoteRepair.STORE_ORDER, missing.noteRepair())
         val route = Note(id = "route", checklist = true, title = "My route", listKind = "store_order")
-        assertEquals(NoteRepair.ROUTE, runCatching { shoppingRoute(list, listOf(route)) }.exceptionOrNull()!!.noteRepair())
+        assertEquals(NoteRepair.ROUTE, runCatching { StoreOrders(listOf(route)).forSort(list) }.exceptionOrNull()!!.noteRepair())
         assertNull(IllegalStateException("The model cited a missing or ambiguous store section").noteRepair())
     }
     @Test fun malformedDraftStorageIsRecoverableAndHistoryIsBounded() {

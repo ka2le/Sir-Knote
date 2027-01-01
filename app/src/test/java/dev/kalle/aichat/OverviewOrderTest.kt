@@ -9,6 +9,36 @@ class OverviewOrderTest {
     private val notes = listOf(note("a", 40), note("list", 30), note("c", 20), note("p", 10, true))
     private fun List<Note>.ids() = overviewOrder().map { it.id }
 
+    @Test fun activeSearchKeepsPositionsButShowsTheLiveCorrectionUntilCleared() {
+        val original = listOf(note("sat", 10), note("sun", 20))
+        val order = original.sortedOverview(NoteSort.NEWEST).map { it.id }
+        val latest = listOf(original.first().copy(body = "Blue gate 0730", updated = 30), original.last())
+        val results = latest.inSearchOrder(order)
+        assertEquals(listOf("sun", "sat"), results.map { it.id })
+        assertEquals("Blue gate 0730", results.last().body)
+        assertEquals(listOf("sat", "sun"), latest.sortedOverview(NoteSort.NEWEST).map { it.id })
+    }
+
+    @Test fun searchDropsMissingIdsAndRespectsNewAndPinnedMatches() {
+        val changed = listOf(note("new", 40), note("a", 30), note("b", 20, true), note("c", 10))
+        val results = changed.inSearchOrder(listOf("gone", "c", "a", "b"))
+        assertEquals(listOf("b", "new", "c", "a"), results.map { it.id })
+    }
+
+    @Test fun selectionSurvivesOnlyTheSameOrderedSearchResults() {
+        val handovers = listOf("Amber bay B5", "Amber bay A4", "Amber bay C4", "Opal bay C5")
+            .mapIndexed { i, text -> note("bay$i", i.toLong()).copy(body = text) }
+        fun search(query: String) = handovers.filter { it.matches(query) }.sortedOverview(NoteSort.NEWEST)
+        val amber = search("Amber")
+        assertTrue(amber.sameOverviewOrder(search("Amber b")))
+        assertTrue(amber.sameOverviewOrder(search("Ambe")))
+        assertTrue(amber.sameOverviewOrder(amber.map { it.copy(tags = setOf("Work")) }))
+        assertFalse(amber.sameOverviewOrder(search("Amber bay B5")))
+        assertFalse(amber.sameOverviewOrder(search("")))
+        assertFalse(amber.sameOverviewOrder(amber.sortedOverview(NoteSort.OLDEST)))
+        assertFalse(amber.sameOverviewOrder(amber.dropLast(1) + handovers.last()))
+    }
+
     @Test fun existingNotesKeepPinnedThenRecentOrder() {
         assertEquals(listOf("p", "a", "list", "c"), notes.ids())
         val json = notes.first().encode()

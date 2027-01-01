@@ -43,10 +43,16 @@ internal val noteColors = listOf(
     NoteColor("Slate", 0xFF8D9CA9),
 )
 
+private val foodColors = listOf(
+    NoteColor("Yolk", YOLK), NoteColor("Carrot", CARROT),
+    NoteColor("Cucumber", CUCUMBER), NoteColor("Berry", BERRY),
+)
+
 @Composable
 internal fun ColorChoices(selected: Long?, subject: String, modifier: Modifier = Modifier,
-                          allowNone: Boolean = false, change: (Long?) -> Unit) {
-    val choices = if (allowNone) listOf<NoteColor?>(null) + noteColors else noteColors
+                          allowNone: Boolean = false, food: Boolean = false, change: (Long?) -> Unit) {
+    val palette = if (food) foodColors + noteColors else noteColors
+    val choices = if (allowNone) listOf<NoteColor?>(null) + palette else palette
     FlowRow(modifier.fillMaxWidth().selectableGroup()) {
         choices.forEach { choice ->
             val active = selected == choice?.value

@@ -1,8 +1,4 @@
 <p align="center">
-
-## Android release — 8 December 2026
-
-File/audio notes, chat text/image/PDF attachments where supported, expandable thinking/reasoning, derived list-type tags, and the certificate-restricted Buds podcast-note integration. See [verified 0.4.0 source and APK notes](RELEASE-2026-12-08.md).
   <img src="docs/assets/sir-knote.svg" width="120" alt="Sir Knote's bow-tied notebook icon">
 </p>
 
@@ -24,11 +20,21 @@ Android 9+ · ARM64 · Kotlin & Jetpack Compose
 - **Lists with a purpose.** Shopping lists with store order, numbered storage boxes, and book notes with passage references.
 - **Optional connections.** Link selected Google Keep notes and lists, connect a compatible Readwing installation, or sign into the app's ChatGPT connection.
 
-The interface uses a night-green notebook palette, mint accents, Instrument Sans, IBM Plex Mono, and a custom set of stationery-inspired icons.
+The interface uses a charcoal notebook palette, sage accents, Instrument Sans, IBM Plex Mono, and a custom set of stationery-inspired icons.
 
 <p align="center">
   <img src="docs/assets/storage-list.png" width="300" alt="Sir Knote's numbered storage list, showing fictional example boxes">
 </p>
+
+## Notebook update in 0.7
+
+Search shows the matching checklist item and its checkmark. The result opens at the match, keeping the query for your return. Long titles keep their distinguishing words. Undo separates typing sessions when you leave a note and come back.
+
+Use the chevrons to fold sections. The Checked group distinguishes blank rows and shows the original section for duplicate items. Storage lists switch between box cards and editable sections. Choose from 20 colors for notes, tags and dividers. Meals and Pantry can connect to Äta?, shopping lists can use custom store orders, and Deep Copy and Deep Paste let you review structured list changes before applying them. A Deep Copy can include metadata and saved versions. Review its contents before sharing.
+
+Choose **Floating note** or **Floating checklist** in the editor menu to work over another app. This optional mode requests Android's overlay permission. Closing the window returns you to the same editor.
+
+The [browser notebook](https://ka2le.github.io/SirKnote/) saves notes locally in your browser. [Browser source and supported features](https://github.com/ka2le/SirKnote). Local models and Android provider connections stay on the phone.
 
 ## Install
 
@@ -78,7 +84,7 @@ Use **JDK 17 or 21**, Android SDK **36**, NDK **28.2.13676358**, and CMake **3.3
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
-On Windows, use `gradlew.bat` or run `./build.ps1` to copy the resulting APK to `dist/SirKnote.apk`. The first build needs internet access for Gradle and Maven/Python dependencies. Native llama.cpp sources, LiteRT-LM C API headers/binaries, and CommonMark JARs are included under `third_party` and `app/src/main/jniLibs`.
+On Windows, use `gradlew.bat` or run `./build.ps1` to copy the resulting APK to `dist/SirKnote.apk`. The first build needs internet access for Gradle and Maven/Python dependencies. Native llama.cpp sources, [pinned LiteRT and SentencePiece inputs](third_party/PREFIX.md), LiteRT-LM C API headers/binaries and CommonMark JARs are included under `third_party` and `app/src/main/jniLibs`.
 
 The standard debug build uses Android's local development key. To produce a signed release, supply these environment variables using a private keystore outside the repository:
 
@@ -109,8 +115,6 @@ Built with Jetpack Compose, llama.cpp, LiteRT-LM, Chaquopy, CommonMark, OkHttp, 
 
 Sir Knote is an independent project. Optional third-party connections are not endorsements by their service providers.
 
-## Latest update — 3 December 2026
+## Previous updates
 
-Selected-tag inheritance, batch tag editing with Undo, an on-demand long-list section index, optional timestamp pickers, and larger right-aligned item/section creation icons.
-
-[Download the latest APK](https://github.com/ka2le/Sir-Knote/releases/latest/download/SirKnote.apk) · [Changes and verification](docs/RELEASE-2026-12-03.md)
+[December 8 changes](RELEASE-2026-12-08.md) · [December 3 changes](docs/RELEASE-2026-12-03.md)

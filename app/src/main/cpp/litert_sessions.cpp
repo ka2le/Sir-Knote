@@ -76,7 +76,7 @@ struct Stream {
 }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_kalle_aichat_LiteNative_open(JNIEnv* env, jobject, jbyteArray path, jboolean gpu, jint capacity, jint threads, jboolean mtp, jint vision) {
+Java_dev_kalle_aichat_LiteNative_open(JNIEnv* env, jobject, jbyteArray path, jboolean gpu, jint capacity, jint threads, jboolean mtp, jint vision, jbyteArray cache) {
     try {
         int major = 0, minor = 0, patch = 0;
         check(litert_lm_get_api_version(&major, &minor, &patch));
@@ -87,7 +87,8 @@ Java_dev_kalle_aichat_LiteNative_open(JNIEnv* env, jobject, jbyteArray path, jbo
         if (vision) check(litert_lm_engine_settings_set_max_num_images(settings.value, 8));
         check(litert_lm_engine_settings_set_max_num_tokens(settings.value, capacity));
         check(litert_lm_engine_settings_set_num_threads(settings.value, threads));
-        check(litert_lm_engine_settings_set_cache_dir(settings.value, ":nocache"));
+        const std::string cachePath = cache ? bytes(env, cache) : ":nocache";
+        check(litert_lm_engine_settings_set_cache_dir(settings.value, cachePath.c_str()));
         check(litert_lm_engine_settings_enable_benchmark(settings.value));
         Owned<LiteRtLmSpeculativeDecodingConfig, litert_lm_speculative_decoding_config_delete> speculation;
         check(litert_lm_speculative_decoding_config_create(speculation.out()));
@@ -137,21 +138,37 @@ Java_dev_kalle_aichat_LiteNative_render(JNIEnv* env, jobject, jlong renderer, jb
     } catch (const std::exception& e) { fail(env, e); return nullptr; }
 }
 extern "C" JNIEXPORT void JNICALL
+Java_dev_kalle_aichat_LiteNative_checkpoint(JNIEnv* env, jobject, jlong session, jboolean save) {
+    auto* s = reinterpret_cast<LiteRtLmSession*>(session);
+    try {
+        check(save ? litert_lm_session_save_checkpoint(s, "prefix") :
+                     litert_lm_session_rewind_to_checkpoint(s, "prefix"));
+    } catch (const std::exception& e) { fail(env, e); }
+}
+extern "C" JNIEXPORT void JNICALL
 Java_dev_kalle_aichat_LiteNative_closeRenderer(JNIEnv*, jobject, jlong renderer) { litert_lm_conversation_delete(reinterpret_cast<LiteRtLmConversation*>(renderer)); }
 
 extern "C" JNIEXPORT jlong JNICALL
-Java_dev_kalle_aichat_LiteNative_session(JNIEnv* env, jobject, jlong engine, jint limit, jboolean greedy) {
+Java_dev_kalle_aichat_LiteNative_session(JNIEnv* env, jobject, jlong engine, jint limit, jboolean greedy, jboolean cpu, jbyteArray adapter, jboolean disableMtp) {
     try {
         SessionConfig config;
         check(litert_lm_session_config_create(config.out()));
         check(litert_lm_session_config_set_max_output_tokens(config.value, limit));
         check(litert_lm_session_config_set_apply_prompt_template(config.value, false));
+        if (adapter) check(litert_lm_session_config_set_lora_path(config.value, bytes(env, adapter).c_str()));
+        if (disableMtp) {
+            Owned<LiteRtLmSpeculativeDecodingConfig, litert_lm_speculative_decoding_config_delete> off;
+            check(litert_lm_speculative_decoding_config_create(off.out()));
+            check(litert_lm_speculative_decoding_config_set_mode(off.value, kLiteRtLmSpeculativeDecodingModeOff));
+            check(litert_lm_session_config_set_speculative_decoding_config(config.value, off.value));
+        }
         if (greedy) {
             Owned<LiteRtLmSamplerParams, litert_lm_sampler_params_delete> sampler;
-            check(litert_lm_sampler_params_create(kLiteRtLmSamplerTypeGreedy, sampler.out()));
+            // The CPU sampler in 0.19.1 only accepts TopP. k=1 is deterministic.
+            check(litert_lm_sampler_params_create(cpu ? kLiteRtLmSamplerTypeTopP : kLiteRtLmSamplerTypeGreedy, sampler.out()));
             check(litert_lm_sampler_params_set_top_k(sampler.value, 1));
             check(litert_lm_sampler_params_set_top_p(sampler.value, 1));
-            check(litert_lm_sampler_params_set_temperature(sampler.value, 0));
+            check(litert_lm_sampler_params_set_temperature(sampler.value, cpu ? 1 : 0));
             check(litert_lm_session_config_set_sampler_params(config.value, sampler.value));
         }
         LiteRtLmSession* session = nullptr;

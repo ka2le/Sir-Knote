@@ -55,9 +55,14 @@ internal suspend fun Instrumentation.shoppingUndoChecks(vm: ChatViewModel, origi
         tap(label("Sort with AI"))
         val spinner = label("Sorting list")
         val bounds = Rect().also(spinner::getBoundsInScreen)
-        check(bounds.top < 200 && kotlin.math.abs(bounds.exactCenterX() - requireNotNull(root()).let {
-            Rect().also(it::getBoundsInScreen).exactCenterX()
-        }) < 3) { "Sort spinner should occupy the center of the top bar: $bounds" }
+        val sort = Rect().also(label("Sort with AI")::getBoundsInScreen)
+        val copy = Rect().also(label("Copy note")::getBoundsInScreen)
+        // The editor centers activity in the free space between the two toolbar groups.
+        check(bounds.top < 200 && bounds.left >= sort.right && bounds.right <= copy.left &&
+            kotlin.math.abs(bounds.exactCenterX() - (sort.right + copy.left) / 2f) < 3 &&
+            kotlin.math.abs(bounds.exactCenterY() - sort.exactCenterY()) < 3) {
+            "Sort spinner should be centered between Sort and Copy: $sort, $bounds, $copy"
+        }
         check(vm.ui.value.busy && vm.taskRunning.value)
         check(vm.notes.ui.value.openNote!!.items == original.items)
         check(visible("Done") == null && visible("Stop") == null)

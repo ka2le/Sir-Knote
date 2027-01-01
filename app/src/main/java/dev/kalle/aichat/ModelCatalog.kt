@@ -41,7 +41,25 @@ internal val modelCatalog = listOf(
         "gemma-4-E4B-it-qat-assistant-q8_0.gguf", 98671040L, "4216d488258de0b66204f51b662cea2b75c643ebbd874672bdc75236d1003b9f", draft = true),
 )
 
-internal fun isModelCompanion(name: String): Boolean = name.contains("mtp", true) || name.contains("assistant", true) || name.contains("mmproj", true)
+internal const val NOTES_ASSISTANT_E2B = "notes-assistant-gemma-4-E2B-finetune.litertlm"
+internal const val NOTES_ASSISTANT_E4B = "notes-assistant-gemma-4-E4B-finetune.litertlm"
+
+internal fun isSpecialistBundle(name: String) = specialistPackage(name) != null ||
+    name.equals("notes-assistant-gemma-4-E2B-v2-finetune.litertlm", true) ||
+        name.equals("notes-assistant-gemma-4-E4B-v2-finetune.litertlm", true)
+
+private fun isNotesAssistantBundle(name: String) =
+    name.equals(NOTES_ASSISTANT_E2B, true) || name.equals(NOTES_ASSISTANT_E4B, true) ||
+        isSpecialistBundle(name)
+
+internal fun usesCompactShopping(name: String): Boolean =
+    isNotesAssistantBundle(name) || (name.startsWith("willys-v2-") && name.endsWith(".litertlm"))
+
+internal fun isModelCompanion(name: String): Boolean {
+    if (isNotesAssistantBundle(name)) return false
+    if (name.equals("willys-v2-trained-mtp.litertlm", true) || name.equals("willys-v2-stock-mtp.litertlm", true)) return false
+    return name.contains("mtp", true) || name.contains("assistant", true) || name.contains("mmproj", true)
+}
 
 /** Never publish a short response, HTML error page, extra data, or corrupt model. */
 internal fun copyModelDownload(input: InputStream, output: OutputStream, expected: ModelDownload,

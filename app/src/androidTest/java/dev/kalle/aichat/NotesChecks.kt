@@ -28,6 +28,21 @@ class NotesChecks : GemmaModelChecks() {
         if (args.getString("realGemma") == "true") { super.onStart(); return }
         val passed = mutableListOf<String>()
         try {
+            if (args.containsKey("packageCheck")) {
+                val summary = checkModelPackage(targetContext, args.getString("packageCheck")!!)
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$summary\n") })
+                return
+            }
+            if (args.containsKey("prefixCheck")) {
+                val summary = prefixCheck(targetContext, args.getString("prefixCheck")!!, args.getString("phase") ?: "write")
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$summary\n") })
+                return
+            }
+            if (args.containsKey("basketBenchmark")) {
+                val summary = basketBenchmark(args.getString("basketBenchmark")!!, args.getString("selectAfter") == "true")
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\n$summary\n") })
+                return
+            }
             if (args.getString("thinkingOnly") == "true") {
                 val root = File(targetContext.cacheDir, "thinking-${newId()}").apply { mkdirs() }
                 try { thinkingChecks(isolatedContext(root)) } finally { root.deleteRecursively() }
@@ -93,6 +108,12 @@ class NotesChecks : GemmaModelChecks() {
                 try { summaryChecks(isolatedContext(root), args.getString("largeText") == "true") }
                 finally { root.deleteRecursively() }
                 finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: taller untitled overview, summary toggle, full 11-word summaries, tags, persistence and linked-note summary writes.\n") })
+                return
+            }
+            if (args.getString("storageOnly") == "true") {
+                val root = File(targetContext.cacheDir, "storage-${newId()}").apply { mkdirs() }
+                try { storageBoxChecks(isolatedContext(root)) } finally { root.deleteRecursively() }
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: storage number replacement, per-list views and shared contents.\n") })
                 return
             }
             if (args.getString("backspaceOnly") == "true") {
@@ -325,7 +346,7 @@ class NotesChecks : GemmaModelChecks() {
             }
             if (args.getString("phoneCodexOnly") == "true") {
                 phoneCodexChecks()
-                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: phone account, page actions, shopping settling, background caching, navigation, reuse, input invalidation and Undo\n") })
+                finish(Activity.RESULT_OK, Bundle().apply { putString("stream", "\nPASS: phone account, reply retention, tag evidence, page action policy, explicit shopping sorts, background caching, navigation, reuse, input invalidation and Undo\n") })
                 return
             }
             modelLibraryChecks(targetContext); passed += "model library migration, pairing, MTP persistence and companion filtering"
@@ -444,7 +465,7 @@ class NotesChecks : GemmaModelChecks() {
         }
         check(Note(checklist = true).listKind == "plain")
         check(theme("Edamame", "shopping") == "Fryst")
-        check(theme("Skolåda - vinterskor, barnskor, amandas vinterskor", "storage") == "Skor")
+        check(theme("Skolåda - vinterskor, barnskor, extra vinterskor", "storage") == "Skor")
         check(theme("SÄSONGSLÅDA, mössor, jackor stl 86, stl 92, stl 104", "storage") == "Vinter & säsong")
         val route = Note(checklist = false, title = "Store order", body = "Fryst, Mejeri & ägg, Frukt & grönt, Skafferi", alwaysContext = true)
         check(sortedItems(shop, "store", listOf(route)).first().text == "Edamame")
@@ -791,15 +812,18 @@ class NotesChecks : GemmaModelChecks() {
         val app = object : android.app.Application() { init { attachBaseContext(isolated) } }
         val chatId = ChatStore(isolated).use { store ->
             val (chat, turn) = store.begin(null, "Reply with exactly replay-ok.", "Previous model")
-            store.finish(turn, "previous-answer", "complete", "Previous model", null)
+            store.finish(turn, "previous-answer", "complete", "Previous model", Metrics(null, null, 4, 6, 12, 14, 26), "Previous thoughts")
             chat
         }
         isolated.getSharedPreferences("chat", 0).edit().putLong("chat", chatId).putString("workspaceTab", "CHAT").commit()
         val grocery = Note(checklist = false, body = "Buy milk and eggs", revision = 1, taggedRevision = 1)
-        NoteStore(isolated).use { it.write(listOf(NoteChange(grocery.id, grocery)), emptyList()) }
+        val recipe = Note(checklist = false, body = "Whisk eggs and milk for pancakes", tags = setOf("Food"),
+            summary = "Pancakes · Whisk eggs and milk")
+        NoteStore(isolated).use { it.write(listOf(grocery, recipe).map { note -> NoteChange(note.id, note) }, emptyList()) }
         val requests = java.util.concurrent.CopyOnWriteArrayList<JSONObject>()
         val actionReply = java.util.concurrent.atomic.AtomicReference<String>()
         val sortGate = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.CountDownLatch?>()
+        val interceptReply = java.util.concurrent.atomic.AtomicReference<(() -> Unit)?>()
         val http = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             check(request.url.host == "api.openai.com")
@@ -812,7 +836,12 @@ class NotesChecks : GemmaModelChecks() {
                 val payload = JSONObject(buffer.readUtf8()); requests += payload
                 check(!payload.getBoolean("store") && payload.getBoolean("stream"))
                 check(!payload.has("max_output_tokens") && !payload.has("previous_response_id"))
-                val answer = if (payload.getString("instructions").contains("Available tags")) "[\"Food\"]" else actionReply.get() ?: "replay-ok"
+                if (!payload.getString("instructions").startsWith(PromptTemplate.FOLLOW_UP.system)) {
+                    interceptReply.getAndSet(null)?.invoke()
+                }
+                val answer = if (payload.getString("instructions").contains("Available tags")) {
+                    """{"tags":["Food"],"new_tags":[],"evidence":[{"tag":"Food","note_ids":["n1","n2"]}],"summary":"Groceries · Buy milk and eggs"}"""
+                } else actionReply.get() ?: "replay-ok"
                 if (payload.getString("instructions").contains("MY SORT INSTRUCTIONS")) {
                     check(sortGate.getAndSet(null)?.await(10, java.util.concurrent.TimeUnit.SECONDS) != false)
                 }
@@ -831,26 +860,81 @@ class NotesChecks : GemmaModelChecks() {
             kotlinx.coroutines.withTimeout(10000) { vm.ui.first { !it.busy && it.current == chatId } }
             kotlinx.coroutines.withTimeout(10000) { vm.notes.ui.first { it.ready } }
             kotlinx.coroutines.withTimeout(10000) { vm.cloud.state.first { it.modelReady && !it.busy } }
+            fun savedReply() = ChatStore(isolated).use { it.turns(chatId).single() }
+            val original = savedReply()
+            for (reason in listOf("offline", "stop", "background")) {
+                val started = kotlinx.coroutines.CompletableDeferred<Unit>()
+                val resume = java.util.concurrent.CountDownLatch(1)
+                interceptReply.set {
+                    started.complete(Unit)
+                    if (reason == "offline") throw java.io.IOException("Offline fixture")
+                    check(resume.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                }
+                try {
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.setCodexEnabled(true) }
+                    kotlinx.coroutines.withTimeout(10000) { started.await() }
+                    check(savedReply() == original && vm.ui.value.replyUndo == null)
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        if (reason == "stop") vm.stop()
+                        if (reason == "background") vm.background()
+                    }
+                } finally { resume.countDown() }
+                val after = kotlinx.coroutines.withTimeout(10000) { vm.ui.first { !it.busy } }
+                check(after.replyUndo == null && after.turns.single() == original && savedReply() == original)
+                if (reason == "offline") check(after.error != null)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    vm.setCodexEnabled(false)
+                    if (reason == "background") vm.foreground()
+                }
+            }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.setCodexEnabled(true) }
             val replied = kotlinx.coroutines.withTimeout(10000) { vm.ui.first { !it.busy && it.turns.lastOrNull()?.model == "Codex" } }
             check(replied.turns.last().answer == "replay-ok")
-            check(replied.replyUndo?.answer == "previous-answer")
+            check(replied.replyUndo == original && savedReply() == replied.turns.single())
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.undoReply() }
             kotlinx.coroutines.withTimeout(10000) { vm.ui.first { !it.busy && it.turns.last().answer == "previous-answer" } }
+            check(savedReply() == original)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                 vm.setCodexEnabled(false); vm.showTab(WorkspaceTab.NOTES); vm.notes.open(grocery.id); vm.setCodexEnabled(true)
             }
-            val tagged = kotlinx.coroutines.withTimeout(10000) { vm.notes.ui.first { it.lastTagged == grocery.id } }
-            check(tagged.notes.single().tags == setOf("Food"))
+            val tagged = kotlinx.coroutines.withTimeout(10000) {
+                vm.notes.ui.first { it.lastTagged == grocery.id || grocery.id in it.failed }
+            }
+            check(tagged.lastTagged == grocery.id && grocery.id !in tagged.failed) { "Grocery tagging failed" }
+            val tagRequest = requests.single { it.getString("instructions").contains("Available tags") }
+            val batch = JSONObject(tagRequest.getJSONArray("input").getJSONObject(0).getString("content"))
+            check(batch.getString("target_id") == "n1")
+            val evidence = batch.getJSONArray("notes")
+            check(evidence.length() == 2)
+            check(evidence.getJSONObject(0).let { it.getString("id") == "n1" && it.getString("text") == grocery.body })
+            check(evidence.getJSONObject(1).let { it.getString("id") == "n2" && it.getString("text") == recipe.body })
+            val taggedGrocery = tagged.notes.single { it.id == grocery.id }
+            check(taggedGrocery.tags == setOf("Food") && taggedGrocery.summary == "Groceries · Buy milk and eggs")
+            check(tagged.notes.single { it.id == recipe.id } == recipe)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.notes.undo() }
-            check(vm.notes.ui.value.notes.single().tags.isEmpty())
-            check(requests.count { !it.getString("instructions").startsWith(PromptTemplate.FOLLOW_UP.system) } == 2)
+            val restored = vm.notes.ui.value.notes
+            check(restored.single { it.id == grocery.id }.let { it.tags.isEmpty() && it.summary.isEmpty() })
+            check(restored.single { it.id == recipe.id } == recipe)
+            check(requests.count { !it.getString("instructions").startsWith(PromptTemplate.FOLLOW_UP.system) } == 5)
+            suspend fun checkPaused(vararg pages: ActionPage) {
+                val count = requests.size
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    for (page in pages) {
+                        vm.openTask(page)
+                        vm.runTask("Make this change", edit = true)
+                        vm.runTask("Ask about this page", edit = false)
+                        check(vm.actionPage.value == null && !vm.taskRunning.value && !vm.ui.value.busy)
+                    }
+                }
+                check(requests.size == count && vm.taskResult.value == null)
+            }
             suspend fun pageRun(page: ActionPage, response: String, edit: Boolean = true): JSONObject {
+                val count = requests.size
                 actionReply.set(response)
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.openTask(page); vm.runTask("Make this change", edit) }
                 val state = kotlinx.coroutines.withTimeout(10000) { vm.ui.first { !it.busy } }
                 check(state.error == null) { state.error.orEmpty() }
-                val wire = requests.last { it.getString("instructions").let { sys -> sys.contains("one tool use to apply") || sys.contains("Answer the user's question") } }
+                val wire = requests.drop(count).single { it.getString("instructions").contains(if (edit) "one tool use to apply" else "using the supplied page data") }
                 return JSONObject(wire.getJSONArray("input").getJSONObject(0).getString("content"))
             }
             suspend fun undoPage() {
@@ -858,25 +942,35 @@ class NotesChecks : GemmaModelChecks() {
                 val state = kotlinx.coroutines.withTimeout(10000) { vm.ui.first { !it.busy } }
                 check(state.error == null) { state.error.orEmpty() }
             }
-            val notePayload = pageRun(ActionPage.NoteEditor(grocery.id), """{"set":{"body":"Buy bread"}}""")
-            check(notePayload.getJSONObject("editable_fields").getString("body") == grocery.body)
-            check(vm.notes.ui.value.openNote!!.body == "Buy bread")
-            undoPage()
-            check(vm.notes.ui.value.openNote!!.body == grocery.body)
-            val subset = pageRun(ActionPage.Notes(listOf(grocery.id)), """{"set":{"title_1":"Market"}}""")
-            check(subset.getString("reference").contains(grocery.body) && vm.notes.ui.value.openNote!!.title == "Market")
-            undoPage()
+            if (ModelFeatures.PAGE_ACTIONS) {
+                val notePayload = pageRun(ActionPage.NoteEditor(grocery.id), """{"set":{"body":"Buy bread"}}""")
+                check(notePayload.getJSONObject("editable_fields").getString("body") == grocery.body)
+                check(vm.notes.ui.value.openNote!!.body == "Buy bread")
+                undoPage()
+                check(vm.notes.ui.value.openNote!!.body == grocery.body)
+                val subset = pageRun(ActionPage.Notes(listOf(grocery.id)), """{"set":{"title_1":"Market"}}""")
+                check(subset.getString("reference").contains(grocery.body) && vm.notes.ui.value.openNote!!.title == "Market")
+                undoPage()
+            } else {
+                checkPaused(ActionPage.NoteEditor(grocery.id), ActionPage.Notes(listOf(grocery.id)))
+                check(vm.notes.ui.value.openNote!!.body == grocery.body)
+            }
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.showTab(WorkspaceTab.CHAT); vm.writeDraft("unsent draft") }
             val turn = vm.ui.value.turns.single()
-            val chatPayload = pageRun(ActionPage.Conversation(chatId), """{"set":{"reply_${turn.id}":"Edited history","draft":"follow up"}}""")
-            check(!chatPayload.toString().contains(grocery.body))
-            check(chatPayload.getJSONObject("editable_fields").getString("draft") == "unsent draft")
-            check(ChatStore(isolated).use { it.turns(chatId).single().answer } == "Edited history")
-            undoPage()
-            check(vm.ui.value.turns.single() == turn && vm.ui.value.draft == "unsent draft")
-            pageRun(ActionPage.History, """{"set":{"title_$chatId":"Renamed"}}""")
-            check(vm.ui.value.chats.single().title == "Renamed")
-            undoPage()
+            if (ModelFeatures.PAGE_ACTIONS) {
+                val chatPayload = pageRun(ActionPage.Conversation(chatId), """{"set":{"reply_${turn.id}":"Edited history","draft":"follow up"}}""")
+                check(!chatPayload.toString().contains(grocery.body))
+                check(chatPayload.getJSONObject("editable_fields").getString("draft") == "unsent draft")
+                check(ChatStore(isolated).use { it.turns(chatId).single().answer } == "Edited history")
+                undoPage()
+                check(vm.ui.value.turns.single() == turn && vm.ui.value.draft == "unsent draft")
+                pageRun(ActionPage.History, """{"set":{"title_$chatId":"Renamed"}}""")
+                check(vm.ui.value.chats.single().title == "Renamed")
+                undoPage()
+            } else {
+                checkPaused(ActionPage.Conversation(chatId), ActionPage.History)
+                check(savedReply() == turn && vm.ui.value.draft == "unsent draft")
+            }
             suspend fun openChat(id: Long?) {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.open(id) }
                 kotlinx.coroutines.withTimeout(10000) { vm.ui.first { !it.busy && it.current == id } }
@@ -886,15 +980,19 @@ class NotesChecks : GemmaModelChecks() {
             openChat(chatId)
             check(vm.ui.value.draft == "unsent draft")
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { vm.showTab(WorkspaceTab.PLAYGROUND) }
-            pageRun(ActionPage.Playground(null), """{"set":{"tool":"Calculator","input":"2+2"}}""")
-            check(vm.selectedTool.value == Experiment.CALCULATOR)
-            val calc = pageRun(ActionPage.Playground(Experiment.CALCULATOR), """{"set":{"input":"3+3"}}""")
-            check(calc.getString("reference").contains("4"))
-            check(vm.trials.value.getValue(Experiment.CALCULATOR).input == "3+3")
-            undoPage()
-            pageRun(ActionPage.Playground(Experiment.CALCULATOR), "Four", edit = false)
-            check(vm.taskResult.value?.answer == true && vm.trials.value.getValue(Experiment.CALCULATOR).input == "2+2")
-
+            if (ModelFeatures.PAGE_ACTIONS) {
+                pageRun(ActionPage.Playground(null), """{"set":{"tool":"Calculator","input":"2+2"}}""")
+                check(vm.selectedTool.value == Experiment.CALCULATOR)
+                val calc = pageRun(ActionPage.Playground(Experiment.CALCULATOR), """{"set":{"input":"3+3"}}""")
+                check(calc.getString("reference").contains("4"))
+                check(vm.trials.value.getValue(Experiment.CALCULATOR).input == "3+3")
+                undoPage()
+                pageRun(ActionPage.Playground(Experiment.CALCULATOR), "Four", edit = false)
+                check(vm.taskResult.value?.answer == true && vm.trials.value.getValue(Experiment.CALCULATOR).input == "2+2")
+            } else {
+                checkPaused(ActionPage.Playground(null), ActionPage.Playground(Experiment.CALCULATOR))
+                check(vm.selectedTool.value == null)
+            }
             // A single toolbar action must include the selected route and complete attached notes.
             lateinit var shopping: Note
             lateinit var route: Note
@@ -974,8 +1072,7 @@ class NotesChecks : GemmaModelChecks() {
             check(vm.taskResult.value?.text?.startsWith("No rows moved.") == true)
             check(vm.taskResult.value?.details?.contains("Apples → Fruit") == true)
 
-            // Preparing on open must be read-only, reusable both before and after completion,
-            // and invalidated when the list or route changes.
+            // Only explicit sorting starts inference. A started request can finish into the cache.
             fun sortCount(title: String) = requests.count {
                 it.getString("instructions").contains("MY SORT INSTRUCTIONS") &&
                     JSONObject(it.getJSONArray("input").getJSONObject(0).getString("content"))
@@ -989,7 +1086,7 @@ class NotesChecks : GemmaModelChecks() {
                 val state = kotlinx.coroutines.withTimeout(10000) { vm.ui.first { !it.busy } }
                 check(state.error == null) { state.error.orEmpty() }
             }
-            suspend fun prepare(title: String): Pair<Int, java.util.concurrent.CountDownLatch> {
+            suspend fun prepare(title: String, start: Boolean = true): Pair<Int, java.util.concurrent.CountDownLatch> {
                 val count = sortCount(title)
                 val gate = java.util.concurrent.CountDownLatch(1)
                 sortGate.set(gate)
@@ -999,9 +1096,16 @@ class NotesChecks : GemmaModelChecks() {
                     vm.notes.edit(shopping.id) { it.copy(title = title, items = shopping.items) }
                     vm.notes.open(shopping.id)
                 }
-                nextSort(count, title)
+                if (!start) kotlinx.coroutines.delay(PREPARATION_SETTLE_MS + 300)
+                check(sortCount(title) == count) { "Opening a list started shopping inference" }
                 check(vm.notes.ui.value.openNote!!.items == shopping.items)
                 check(!vm.ui.value.busy && !vm.taskRunning.value && vm.actionPage.value == null)
+                if (start) {
+                    main { vm.sortShoppingList(shopping.id) }
+                    nextSort(count, title)
+                    check(vm.ui.value.busy && vm.taskRunning.value)
+                    check(vm.notes.ui.value.openNote!!.items == shopping.items)
+                }
                 return count to gate
             }
             // A quick visit must not start a model request after the editor is gone.
@@ -1016,11 +1120,13 @@ class NotesChecks : GemmaModelChecks() {
             kotlinx.coroutines.delay(PREPARATION_SETTLE_MS + 300)
             check(sortCount("Quick visit") == 0) { "A quick visit started shopping inference" }
 
-            val (readyCount, readyGate) = prepare("Prepared before tap")
+            val (readyCount, readyGate) = prepare("Reuse detached request")
+            main { vm.closeTask() }
+            finished()
             readyGate.countDown()
             kotlinx.coroutines.withTimeout(10000) {
                 vm.modelRequests.first { it[PromptMode.SORT]?.let { request ->
-                    request.input.contains("Prepared before tap") && !request.answer.isNullOrBlank()
+                    request.input.contains("Reuse detached request") && !request.answer.isNullOrBlank()
                 } == true }
             }
             kotlinx.coroutines.delay(100) // Let the parsed result return to the main dispatcher.
@@ -1030,11 +1136,11 @@ class NotesChecks : GemmaModelChecks() {
                 check(!vm.ui.value.busy && !vm.taskRunning.value) { "A prepared sort should apply immediately" }
                 check(vm.notes.ui.value.openNote!!.items == listOf(shopping.items[1], shopping.items[0], shopping.items[2]))
             }
-            check(sortCount("Prepared before tap") == readyCount + 1)
+            check(sortCount("Reuse detached request") == readyCount + 1)
 
-            val (runningCount, runningGate) = prepare("Tap during preparation")
+            val (runningCount, runningGate) = prepare("Explicit sort from toolbar", start = false)
             shoppingUndoChecks(vm, shopping, runningGate)
-            check(sortCount("Tap during preparation") == runningCount + 1) { "The button started a duplicate request" }
+            check(sortCount("Explicit sort from toolbar") == runningCount + 1) { "The button started a duplicate request" }
             check(vm.notes.ui.value.openNote!!.items == listOf(shopping.items[1], shopping.items[0], shopping.items[2]))
             undoPage()
             check(vm.notes.ui.value.openNote!!.items == shopping.items)
@@ -1044,9 +1150,11 @@ class NotesChecks : GemmaModelChecks() {
             sortGate.set(freshGate)
             main { vm.notes.item(shopping.id, shopping.items[0].id) { it.copy(text = "Yoghurt") } }
             oldGate.countDown()
-            nextSort(editCount + 1, "Edit during preparation")
+            finished()
             check(vm.notes.ui.value.openNote!!.items.first().text == "Yoghurt")
+            check(sortCount("Edit during preparation") == editCount + 1)
             main { vm.sortShoppingList(shopping.id) }
+            nextSort(editCount + 1, "Edit during preparation")
             freshGate.countDown()
             finished()
             check(vm.notes.ui.value.openNote!!.items.map { it.text } == listOf("Apples", "Yoghurt", "Milk"))
@@ -1057,8 +1165,11 @@ class NotesChecks : GemmaModelChecks() {
             sortGate.set(newRouteGate)
             main { vm.notes.edit(route.id) { it.copy(items = it.items.reversed()) } }
             oldRouteGate.countDown()
-            nextSort(routeCount + 1, "Route changes during preparation")
+            finished()
+            check(vm.notes.ui.value.openNote!!.items == shopping.items)
+            check(sortCount("Route changes during preparation") == routeCount + 1)
             main { vm.sortShoppingList(shopping.id) }
+            nextSort(routeCount + 1, "Route changes during preparation")
             newRouteGate.countDown()
             finished()
             check(vm.notes.ui.value.openNote!!.items == shopping.items) {
@@ -1074,6 +1185,7 @@ class NotesChecks : GemmaModelChecks() {
                 while (JSONArray(isolated.getSharedPreferences("saved_sorts", 0).getString("results", "[]")).length() <= savedBefore)
                     kotlinx.coroutines.delay(20)
             }
+            finished()
             check(vm.notes.ui.value.notes.single { it.id == shopping.id }.items == shopping.items)
             check(vm.actionPage.value == null && !vm.taskRunning.value)
             main { vm.foreground(); vm.notes.open(shopping.id) }
@@ -1093,7 +1205,6 @@ class NotesChecks : GemmaModelChecks() {
 
             // Leaving an explicit sort detaches its UI without stopping preparation.
             val (detachedCount, detachedGate) = prepare("Leave requested sort")
-            main { vm.sortShoppingList(shopping.id) }
             main { vm.showTab(WorkspaceTab.CHAT) }
             detachedGate.countDown()
             finished()
@@ -1299,15 +1410,15 @@ class NotesChecks : GemmaModelChecks() {
             NoteStore(isolated).use { store ->
                 val tags = store.load().second
                 check(tags.first().meaning.isEmpty())
-                check(tags.first().shorthand == "CRD")
+                check(tags.first().shorthand == "Projects")
                 check(tags.single { it.name == "Philosophy / Shower Thought" }.shorthand == "Phil")
                 store.write(emptyList(), listOf(tags.first().copy(name = "My board game", shorthand = "MBG", titleDraft = "Draft title")))
             }
             NoteStore(isolated).use { store ->
                 val tags = store.load().second
                 check(tags.size == starterTags.size + 1)
-                check(tags.none { it.name == "CrittersRobotsDragons" })
-                val renamed = tags.single { it.id == "CrittersRobotsDragons" }
+                check(tags.none { it.name == "Projects" })
+                val renamed = tags.single { it.id == "Projects" }
                 check(renamed.name == "My board game" && renamed.shorthand == "MBG" && renamed.titleDraft == "Draft title")
             }
             val custom = Note(checklist = true, title = "Boxes", items = listOf(CheckItem(text = "7 - shoes")),

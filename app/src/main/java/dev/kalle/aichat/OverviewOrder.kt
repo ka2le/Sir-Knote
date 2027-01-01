@@ -4,6 +4,10 @@ internal enum class NoteSort(val label: String) {
     MANUAL("Manual order"), NEWEST("Newest first"), OLDEST("Oldest first"), TITLE("Title A–Z")
 }
 
+// Batch selection belongs to the whole ordered result, including unselected cards.
+internal fun List<Note>.sameOverviewOrder(other: List<Note>) =
+    size == other.size && indices.all { this[it].id == other[it].id }
+
 internal fun List<Note>.sortedOverview(sort: NoteSort): List<Note> = when (sort) {
     NoteSort.MANUAL -> overviewOrder()
     NoteSort.NEWEST -> sortedWith(compareByDescending<Note> { it.pinned }.thenByDescending { it.updated }.thenBy { it.id })
@@ -13,6 +17,13 @@ internal fun List<Note>.sortedOverview(sort: NoteSort): List<Note> = when (sort)
 
 internal fun List<Note>.overviewOrder(): List<Note> = sortedWith(
     compareByDescending<Note> { it.pinned }.thenBy { it.overviewOrder ?: -it.updated }.thenBy { it.id })
+
+// Keep the order, never the old note values. A new match gets a place ahead
+// of the existing results in its own pin group.
+internal fun List<Note>.inSearchOrder(ids: List<String>): List<Note> {
+    val live = associateBy { it.id }
+    return navigationOrder(ids, map { it.id }).map { live.getValue(it) }.sortedByDescending { it.pinned }
+}
 
 internal data class OverviewDrop(val target: String?, val after: Boolean, val pinned: Boolean)
 

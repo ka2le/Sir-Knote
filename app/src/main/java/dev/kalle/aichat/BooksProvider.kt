@@ -36,7 +36,7 @@ class BooksProvider : ContentProvider() {
         }
         return Bundle().apply {
             putInt("version", 1); putBoolean("exists", note != null); putLong("revision", note?.revision ?: 0)
-            putString("items", BooksWire.encode(note?.rows().orEmpty().filter { it.text.isNotBlank() }))
+            putString("items", BooksWire.encode(note?.rows().orEmpty().filter { it.text.isNotBlank() || it.meta.isNotEmpty() }))
         }
     }
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, selectionArgs: Array<out String>?, sortOrder: String?): Cursor? = throw SecurityException("Use the books interface")

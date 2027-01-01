@@ -30,9 +30,10 @@ internal fun Note.orderedBookComments() = items.sortedWith(
 /** Reuses the notebook's working text editor, with a passage in the storage list's number column. */
 @Composable
 internal fun SourceCommentRow(note: Note, item: CheckItem, controller: NotesController, state: NotesUi,
-    takeFocus: Boolean, focused: () -> Unit, complete: Complete, highlight: TextRange? = null,
+    takeFocus: Boolean, focused: () -> Unit, complete: Complete?, highlight: TextRange? = null,
     showEpisodeTitle: Boolean = true) {
     val context = LocalContext.current
+    val floating = LocalFloatingInput.current != null
     val keyboard = LocalSoftwareKeyboardController.current
     val requester = remember(item.id) { FocusRequester() }
     var active by remember(item.id) { mutableStateOf(false) }
@@ -45,13 +46,15 @@ internal fun SourceCommentRow(note: Note, item: CheckItem, controller: NotesCont
                 context.startActivity(Intent().setClassName("dev.kalle.podcasts", "dev.kalle.podcasts.MainActivity")
                     .setAction(PodcastNotesWire.OPEN_POSITION).putExtra("podcast_id", requireNotNull(note.podcastId))
                     .putExtra("podcast_position", requireNotNull(item.podcastPosition).json().toString())
-                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        if (floating) Intent.FLAG_ACTIVITY_NEW_TASK else 0))
             } else {
             val book = requireNotNull(note.readingBookId) { "Link this note to a book from Readwing’s book menu.".ui() }
             context.startActivity(Intent().setClassName("dev.kalle.leaf", "dev.kalle.leaf.MainActivity")
                 .setAction("dev.kalle.leaf.OPEN_PASSAGE").putExtra("reading_book", book)
                 .putExtra("reading_passage", item.passage?.json()?.toString())
-                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+                .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                    if (floating) Intent.FLAG_ACTIVITY_NEW_TASK else 0))
             }
             error = null
         } catch (e: Exception) {
@@ -69,7 +72,7 @@ internal fun SourceCommentRow(note: Note, item: CheckItem, controller: NotesCont
                 modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 20.dp, top = 14.dp, bottom = 2.dp))
         }
         Row(Modifier.fillMaxWidth().onFocusChanged { active = it.hasFocus }
-            .padding(start = 8.dp, end = 12.dp, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
+            .padding(start = 8.dp, end = if (floating) 12.dp else NotesEdge, top = 4.dp, bottom = 8.dp), verticalAlignment = Alignment.Top) {
             Column(Modifier.widthIn(min = 62.dp, max = if (podcast) 104.dp else 120.dp).heightIn(min = 48.dp)
                 .clickable(onClickLabel = openLabel, role = Role.Button, onClick = open)
                 .padding(horizontal = 8.dp, vertical = 8.dp).semantics {
@@ -101,7 +104,7 @@ internal fun SourceCommentRow(note: Note, item: CheckItem, controller: NotesCont
                 }
             }
             // Match ordinary checklist rows: a stable local action slot keeps the next comment still while editing.
-            Box(Modifier.size(48.dp)) {
+            if (!floating) Box(Modifier.size(48.dp)) {
                 if (active) {
                     Tool(R.drawable.ic_trash, "Delete comment".ui(), tint = Faint) {
                         controller.undoable(note.id, "Comment deleted") { n -> n.copy(items = n.items.filterNot { it.id == item.id }) }

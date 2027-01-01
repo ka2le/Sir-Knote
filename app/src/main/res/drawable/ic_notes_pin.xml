@@ -1,0 +1,7 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Pinned: a solid push pin, drawn heavier because it is only ever shown at stamp size. -->
+    <group android:rotation="45" android:pivotX="12" android:pivotY="12">
+        <path android:pathData="M9.4,3.4V8.8L6.4,13.4H17.6L14.6,8.8V3.4Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.4" android:fillColor="#FFFFFFFF" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+        <path android:pathData="M8,3.2H16M12,13.4V21.2" android:strokeColor="#FFFFFFFF" android:strokeWidth="2" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    </group>
+</vector>

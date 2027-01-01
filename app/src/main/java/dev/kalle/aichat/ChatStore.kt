@@ -75,10 +75,10 @@ internal class ChatStore(context: Context) : SQLiteOpenHelper(context, "chats.db
         } finally { db.endTransaction() }
     }
     fun finish(id: Long, answer: String, state: String, model: String, metrics: Metrics?, thinking: String = "") {
-        writableDatabase.update("turn", ContentValues().apply {
+        check(writableDatabase.update("turn", ContentValues().apply {
             put("answer", answer); put("state", state); put("model", model); put("metrics", metrics?.encode())
             put("thinking", thinking)
-        }, "id=?", arrayOf(id.toString()))
+        }, "id=?", arrayOf(id.toString())) == 1) { "The reply could not be saved." }
     }
     fun edit(id: Long, question: Boolean, text: String) {
         writableDatabase.update("turn", ContentValues().apply {

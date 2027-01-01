@@ -12,7 +12,7 @@ import androidx.compose.ui.unit.Dp
 import kotlin.math.abs
 
 internal data class DropSlot(val id: String, val after: Boolean)
-internal class ChecklistDrag {
+internal class ChecklistDrag(val editors: ChecklistEditors) {
     var item by mutableStateOf<CheckItem?>(null)
     var fingerY by mutableFloatStateOf(0f)
     var slot by mutableStateOf<DropSlot?>(null)
@@ -20,9 +20,10 @@ internal class ChecklistDrag {
     fun target(list: LazyListState, items: List<CheckItem>) {
         val source = item ?: return
         val sameSection = items.asSequence().filter { it.checked == source.checked }.map { it.id }.toHashSet()
-        val nearest = list.layoutInfo.visibleItemsInfo.filter { it.key in sameSection }
+        val nearest = list.layoutInfo.visibleItemsInfo.filter { (it.key as? String)?.let(editors::row) in sameSection }
             .minByOrNull { abs(fingerY - it.offset - it.size / 2f) } ?: return
-        slot = DropSlot(nearest.key as String, fingerY >= nearest.offset + nearest.size / 2f)
+        val drop = DropSlot(editors.row(nearest.key as String), fingerY >= nearest.offset + nearest.size / 2f)
+        slot = if (source.section) items.sectionDrop(source.id, drop) else drop
     }
     fun clear() { item = null; slot = null }
 }
@@ -30,9 +31,9 @@ internal class ChecklistDrag {
 // Observe the handle at the list level so the gesture survives its original row scrolling off-screen.
 // Keep the saved order stable until the user releases over a marked insertion point.
 @Composable
-internal fun Modifier.checklistDrag(note: Note, list: LazyListState, drag: ChecklistDrag, handleWidth: Dp,
+internal fun Modifier.checklistDrag(note: Note, visibleItems: List<CheckItem>, list: LazyListState, drag: ChecklistDrag, handleWidth: Dp,
                                     move: (String, DropSlot) -> Unit): Modifier {
-    val currentItems by rememberUpdatedState(note.items)
+    val currentItems by rememberUpdatedState(visibleItems)
     val onDrop by rememberUpdatedState(move)
     LaunchedEffect(drag.item?.id, list) {
         if (drag.item == null) return@LaunchedEffect
@@ -60,7 +61,9 @@ internal fun Modifier.checklistDrag(note: Note, list: LazyListState, drag: Check
             val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             if (down.position.x > handleEnd) return@awaitEachGesture
             val row = list.layoutInfo.visibleItemsInfo.find { down.position.y >= it.offset && down.position.y < it.offset + it.size }
-            val source = currentItems.find { it.id == row?.key } ?: return@awaitEachGesture
+            val key = row?.key as? String ?: return@awaitEachGesture
+            val id = drag.editors.row(key)
+            val source = currentItems.find { it.id == id } ?: return@awaitEachGesture
             down.consume()
             try {
                 while (true) {

@@ -28,15 +28,39 @@ internal class ListItemInputConnection(target: InputConnection, private val back
             event.hasNoModifiers() && backspace()) true else super.sendKeyEvent(event)
 }
 
+internal class ListItemInput {
+    var connection: InputConnection? = null
+
+    // Reset Compose's edit buffer in the same IME session. Assigning a new
+    // external text value instead restarts input and can discard the next key.
+    fun startEmptyRow(length: Int) {
+        val input = connection ?: return
+        if (!input.beginBatchEdit()) return
+        try {
+            input.finishComposingText()
+            input.setSelection(0, length)
+            input.commitText("", 1)
+        } finally {
+            input.endBatchEdit()
+        }
+    }
+}
+
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-internal fun ListItemBackspace(backspace: () -> Boolean, content: @Composable () -> Unit) {
+internal fun ListItemInput.Intercept(backspace: () -> Boolean, content: @Composable () -> Unit) {
     val currentBackspace by rememberUpdatedState(backspace)
-    val interceptor = remember {
+    val interceptor = remember(this) {
         PlatformTextInputInterceptor { request, next ->
-            next.startInputMethod(PlatformTextInputMethodRequest { info ->
-                ListItemInputConnection(request.createInputConnection(info)) { currentBackspace() }
-            })
+            try {
+                next.startInputMethod(PlatformTextInputMethodRequest { info ->
+                    val target = request.createInputConnection(info)
+                    connection = target
+                    ListItemInputConnection(target) { currentBackspace() }
+                })
+            } finally {
+                connection = null
+            }
         }
     }
     InterceptPlatformTextInput(interceptor, content)

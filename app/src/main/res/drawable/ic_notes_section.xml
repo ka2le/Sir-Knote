@@ -1,0 +1,6 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Add section: two washed page edges, parted along a line of studs. -->
+    <path android:pathData="M4,3.8H20V6.2A2,2 0 0 1 18,8.2H6A2,2 0 0 1 4,6.2ZM4,20.2H20V17.8A2,2 0 0 0 18,15.8H6A2,2 0 0 0 4,17.8Z" android:fillColor="#3DFFFFFF"/>
+    <path android:pathData="M4,3.8V6.2A2,2 0 0 0 6,8.2H18A2,2 0 0 0 20,6.2V3.8M4,20.2V17.8A2,2 0 0 1 6,15.8H18A2,2 0 0 1 20,17.8V20.2" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+    <path android:pathData="M4,12a1,1 0 1,0 2,0a1,1 0 1,0 -2,0ZM8.67,12a1,1 0 1,0 2,0a1,1 0 1,0 -2,0ZM13.33,12a1,1 0 1,0 2,0a1,1 0 1,0 -2,0ZM18,12a1,1 0 1,0 2,0a1,1 0 1,0 -2,0Z" android:fillColor="#FFFFFFFF"/>
+</vector>

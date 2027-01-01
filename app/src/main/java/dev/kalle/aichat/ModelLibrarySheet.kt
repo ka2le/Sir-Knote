@@ -30,6 +30,7 @@ internal fun ModelLibrarySheet(vm: ChatViewModel, dismiss: () -> Unit, chooseFil
     val state by library.state.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
     val selected by vm.selectedLocal.collectAsStateWithLifecycle()
+    val prefixModels by vm.prefixModels.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var linkError by remember { mutableStateOf<String?>(null) }
     val folder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri -> uri?.let(library::chooseFolder) }
@@ -56,7 +57,10 @@ internal fun ModelLibrarySheet(vm: ChatViewModel, dismiss: () -> Unit, chooseFil
                 Row(Modifier.fillMaxWidth().selectable(active, enabled = !ui.busy, role = Role.RadioButton) { vm.chooseSaved(model) }
                     .heightIn(min = 52.dp).padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(model.name, color = if (active) Mint else Ink, style = Type.small)
+                        val packageInfo = specialistPackage(model.name)
+                        val label = if (packageInfo == null) model.name
+                            else "Notes Assistant · Gemma 4 " + if (packageInfo.small) "E2B" else "E4B"
+                        Text(label, color = if (active) Mint else Ink, style = Type.small)
                         val extension = if (model.gguf) ".gguf" else ".litertlm"
                         if (!model.name.endsWith(extension, ignoreCase = true)) {
                             Text(if (model.gguf) "GGUF" else "LiteRT-LM", color = Muted, style = Type.tiny)
@@ -89,6 +93,13 @@ internal fun ModelLibrarySheet(vm: ChatViewModel, dismiss: () -> Unit, chooseFil
                             modifier = Modifier.semantics { contentDescription = "MTP draft tokens".ui(); stateDescription = ui("@1 draft tokens", count) })
                     } else if (capable) {
                         Text("Draft tokens · fixed by LiteRT bundle".ui(), color = Muted, style = Type.tiny, modifier = Modifier.padding(bottom = 8.dp))
+                    }
+                    if (model.prefixCandidate) {
+                        val key = remember(model.uri) { model.prefixId }
+                        SettingsSwitch("Save prompt cache".ui(), key in prefixModels, vm::setDiskPrefix,
+                            enabled = !ui.busy, detail = if (supportsDiskMtp(model.name))
+                                "Saves prompt prefixes on this device. Sorting can use MTP on CPU. Turn off to clear.".ui()
+                            else "Tagging and sorting use CPU without MTP. May be slower. Turn off to clear.".ui())
                     }
                 }
                 Hairline()

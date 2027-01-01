@@ -36,6 +36,7 @@ internal class TagBatch(val target: Note, val notes: List<Note>) {
                 val before=byId[id] ?: return@member null
                 val current=live.firstOrNull { it.id==before.id } ?: return@member null
                 if(current.revision!=before.revision || current.tags!=before.tags || current.autoTagEmpty!=before.autoTagEmpty ||
+                    (current.alwaysContext && current.id != target.id) ||
                     current.promptTemplate!=null || current.effectiveKind()!="plain" || !current.hasContent) return@member null
                 current.takeIf { canAdd(it) || it.tags.any { tag -> tag.equals(name,true) } }
             }.distinctBy { it.id }
@@ -48,7 +49,10 @@ internal fun tagBatch(target: Note, candidates: List<Note>): TagBatch {
     fun words(note: Note)=Regex("[\\p{L}\\p{N}]{3,}").findAll(note.title+" "+note.body+" "+note.items.joinToString(" ") { it.text })
         .map { it.value.lowercase(Locale.ROOT) }.filterNot { it in setOf("the","and","with","this","that","for","och","att","som","det","den","ska") }.toSet()
     val vocabulary=words(target)
-    val peers=candidates.distinctBy { it.id }.filter { it.id!=target.id && it.hasContent && it.promptTemplate==null && it.effectiveKind()=="plain" }
+    // Reference notes already appear in the system prompt and cannot supply evidence.
+    val peers=candidates.distinctBy { it.id }.filter {
+        it.id != target.id && !it.alwaysContext && it.hasContent && it.promptTemplate == null && it.effectiveKind() == "plain"
+    }
         .sortedWith(compareByDescending<Note> { words(it).count { word -> word in vocabulary } }.thenByDescending { it.updated }).take(23)
     return TagBatch(target,listOf(target)+peers)
 }

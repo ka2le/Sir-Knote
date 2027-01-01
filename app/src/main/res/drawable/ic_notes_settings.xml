@@ -1,0 +1,5 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="24dp" android:height="24dp" android:viewportWidth="24" android:viewportHeight="24">
+    <!-- Notes settings: three rails with washed knobs. -->
+    <path android:pathData="M6.9,6.2a2.4,2.4 0 1,0 4.8,0a2.4,2.4 0 1,0 -4.8,0ZM12.8,12a2.4,2.4 0 1,0 4.8,0a2.4,2.4 0 1,0 -4.8,0ZM5.4,17.8a2.4,2.4 0 1,0 4.8,0a2.4,2.4 0 1,0 -4.8,0Z" android:fillColor="#3DFFFFFF"/>
+    <path android:pathData="M3.5,6.2H6.9M11.7,6.2H20.5M3.5,12H12.8M17.6,12H20.5M3.5,17.8H5.4M10.2,17.8H20.5M6.9,6.2a2.4,2.4 0 1,0 4.8,0a2.4,2.4 0 1,0 -4.8,0ZM12.8,12a2.4,2.4 0 1,0 4.8,0a2.4,2.4 0 1,0 -4.8,0ZM5.4,17.8a2.4,2.4 0 1,0 4.8,0a2.4,2.4 0 1,0 -4.8,0Z" android:strokeColor="#FFFFFFFF" android:strokeWidth="1.5" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round"/>
+</vector>

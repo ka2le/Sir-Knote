@@ -4,8 +4,10 @@ import android.content.Context
 
 // Keep the complete catalog in the reusable prefix, outside individual note requests.
 internal fun notesSystemPrompt(instructions: String, catalog: List<NoteTag>): String =
-    renderPrompt(instructions, mapOf("shared" to renderPrompt(PromptTemplate.SHARED.system, mapOf("context" to "[]")),
-        "tag_catalog" to tagCatalog(catalog)))
+    assembleSystemPrompt(PromptMode.TAGS, mapOf(PromptTemplate.SHARED to PromptTemplate.SHARED.system,
+        PromptTemplate.TAGS to instructions), emptyList(), catalog)
+
+internal data class PreparedPrompt(val text: String, val prefixEnd: Int = text.length)
 
 internal class PromptSettings(context: Context) {
     private val prefs = context.getSharedPreferences("system_prompts", Context.MODE_PRIVATE)
@@ -70,6 +72,10 @@ internal class PromptSettings(context: Context) {
                overrides: Map<PromptTemplate, String> = emptyMap()): String {
         return assembleSystemPrompt(mode, all() + overrides, notes, catalog, exclude, pageRules, storeOrder)
     }
+
+    fun prepared(mode: PromptMode, notes: List<Note>, catalog: List<NoteTag>, exclude: String? = null,
+                 pageRules: PromptTemplate? = null, storeOrder: Note? = null) =
+        prepareSystemPrompt(mode, all(), notes, catalog, exclude, pageRules, storeOrder)
 }
 
 internal fun PromptTemplate.accepts(text: String) = text.isNotBlank() && slots.all { "{{$it}}" in text }
@@ -99,14 +105,34 @@ private fun promptDigest(text: String) = java.security.MessageDigest.getInstance
 
 internal fun assembleSystemPrompt(mode: PromptMode, templates: Map<PromptTemplate, String>, notes: List<Note>,
                                  catalog: List<NoteTag> = starterTags, exclude: String? = null,
-                                 pageRules: PromptTemplate? = null, storeOrder: Note? = null): String {
+                                 pageRules: PromptTemplate? = null, storeOrder: Note? = null): String =
+    prepareSystemPrompt(mode, templates, notes, catalog, exclude, pageRules, storeOrder).text
+
+internal fun prepareSystemPrompt(mode: PromptMode, templates: Map<PromptTemplate, String>, notes: List<Note>,
+                                 catalog: List<NoteTag> = starterTags, exclude: String? = null,
+                                 pageRules: PromptTemplate? = null, storeOrder: Note? = null): PreparedPrompt {
     fun template(key: PromptTemplate) = templates.getValue(key)
     // Follow-ups deliberately exclude shared instructions and attached notes.
-    if (mode == PromptMode.FOLLOW_UP) return template(PromptTemplate.FOLLOW_UP)
-    val shared = renderPrompt(template(PromptTemplate.SHARED), mapOf("context" to contextText(notes, exclude).ifEmpty { "[]" }))
+    if (mode == PromptMode.FOLLOW_UP) return PreparedPrompt(template(PromptTemplate.FOLLOW_UP))
+    val common = template(PromptTemplate.SHARED)
+    val stock = common == PromptTemplate.SHARED.system && template(mode.template) == mode.template.system
+    // Both shopping contracts already carry the selected route. Never add a
+    // second store via global references. Respect explicitly customized layouts.
+    val sort = stock && mode == PromptMode.SORT && templates[PromptTemplate.SORT_REQUEST] == PromptTemplate.SORT_REQUEST.system
+    val tags = stock && mode == PromptMode.TAGS
+    val references = when {
+        sort -> ""
+        tags -> contextText(notes.filterNot { it.effectiveKind() == "store_order" }, exclude)
+        else -> contextText(notes, exclude)
+    }
+    val shared = when {
+        sort -> sharedCore
+        tags -> sharedWithReferences
+        else -> renderPrompt(common, mapOf("context" to references.ifEmpty { "[]" }))
+    }
     val result = renderPrompt(template(mode.template), mapOf("shared" to shared, "tag_catalog" to tagCatalog(catalog),
         "page_rules" to (pageRules?.let(::template) ?: ""), "store_order" to (storeOrder?.contextDocument()?.toString() ?: "No store-order list selected.")))
-    return if (mode == PromptMode.TAGS && (!template(PromptTemplate.TAGS).contains("\"summary\"") ||
+    val instructions = if (mode == PromptMode.TAGS && (!template(PromptTemplate.TAGS).contains("\"summary\"") ||
             !template(PromptTemplate.TAGS).contains("context · core point") ||
             !template(PromptTemplate.TAGS).contains("\"new_tags\"") ||
             !template(PromptTemplate.TAGS).contains("Sir Knote above is only the host") ||
@@ -116,4 +142,10 @@ internal fun assembleSystemPrompt(mode: PromptMode, templates: Map<PromptTemplat
         Compare the supplied batch. Tags are reusable shared themes, not summaries or one-off tasks. Every proposed existing or new tag needs evidence {"tag":"name","note_ids":["n1","n2"]} from at least two distinct supplied notes, including target_id. Hypothetical future notes do not count. Reuse exact catalog names; new names should usually be 1–3 words. Empty tag/evidence arrays are valid and preferred when no common theme fits.
         Write a 3–8 word summary of only the target in its language, two nonempty parts separated by ·, context first. Use the target's named app/project or subject, then its core point. Never invent names or facts. Sir Knote is only the host unless the target itself names it. No Markdown or explanation. This response contract supersedes an earlier single-note or array-only tagging format.
     """.trimIndent() else result
+    if (tags) {
+        val stable = instructions + "\n\n$referenceHeading\n"
+        return PreparedPrompt(stable + references.ifEmpty { "[]" }, stable.length)
+    }
+    val boundary = if (references.isEmpty()) instructions.length else instructions.indexOf(references).coerceAtLeast(0)
+    return PreparedPrompt(instructions, boundary)
 }

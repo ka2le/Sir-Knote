@@ -48,16 +48,40 @@ internal data class ModelFile(val uri: Uri, val name: String, val gguf: Boolean,
 // The link supports native metadata reads. NativeModelFiles routes actual reads
 // through fresh authorized descriptors; /proc/self/fd cannot be reopened on all Android versions.
 internal class ModelAccess private constructor(val file: File, private val fd: ParcelFileDescriptor?) : Closeable {
+    // Android may deny a Java reopen of the /proc/self/fd link even though SAF
+    // granted access to this descriptor. Use the same inode for hashing and slicing.
+    // Called under the inference gate before the engine is opened.
+    fun <T> readAt(offset: Long = 0, read: (java.io.InputStream) -> T): T {
+        val stream = if (fd == null) file.inputStream()
+            else ParcelFileDescriptor.AutoCloseInputStream(ParcelFileDescriptor.dup(fd.fileDescriptor))
+        return try {
+            stream.use {
+                it.channel.position(offset)
+                read(it)
+            }
+        } finally {
+            // dup shares its offset with the descriptor retained for native access.
+            if (fd != null) Os.lseek(fd.fileDescriptor, 0L, OsConstants.SEEK_SET)
+        }
+    }
+
+    // File-backed CPU weight packing lets Android reclaim clean pages under pressure.
+    // These are scratch files for one engine, separate from the opt-in prompt cache.
+    private val weights get() = File(file.parentFile, file.name + ".weights")
+    fun weightCache(): String? = weights.takeIf {
+        file.parentFile!!.usableSpace > (6L shl 30) && (it.isDirectory || it.mkdir())
+    }?.absolutePath
+
     override fun close() {
         NativeModelFiles.forget(file.absolutePath)
-        try { file.delete() } finally { fd?.close() }
+        try { file.delete(); if (weights.isDirectory) weights.deleteRecursively() } finally { fd?.close() }
     }
     companion object {
         private var swept = false
         @Synchronized private fun newPath(context: Context, suffix: String): File {
             val directory = File(context.cacheDir, "model-access").apply { mkdirs() }
             if (!swept) {
-                directory.listFiles()?.forEach { it.delete() }
+                directory.listFiles()?.forEach { if (it.name.endsWith(".litertlm.weights")) it.deleteRecursively() else it.delete() }
                 swept = true
             }
             return File(directory, "${java.util.UUID.randomUUID()}$suffix")

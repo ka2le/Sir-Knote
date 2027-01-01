@@ -65,6 +65,17 @@ class SharedTagBatchTest {
         val wrong=suggestions("""[{"tag":"Blund","note_ids":["n2","n3"]}]""")
         assertTrue(batch.themes(wrong,listOf(a,b,c)) { true }.isEmpty())
     }
+    @Test fun referenceNotesAreBackgroundOnlyUnlessTheyAreTheTarget() {
+        val attached = b.copy(alwaysContext = true)
+        assertEquals(listOf(a), tagBatch(a, listOf(a, attached)).notes)
+        assertEquals(listOf(attached, a), tagBatch(attached, listOf(a, attached)).notes)
+        val templates = PromptTemplate.entries.associateWith { it.system }
+        val rendered = prepareSystemPrompt(PromptMode.TAGS, templates, listOf(a, attached), exclude = attached.id)
+        assertEquals("[]", rendered.text.drop(rendered.prefixEnd))
+        val reply = suggestions("""[{"tag":"Blund","note_ids":["n1","n2"]}]""")
+        val pending = tagBatch(a, listOf(a, b))
+        assertTrue(pending.themes(reply, listOf(a, attached)) { true }.isEmpty())
+    }
     @Test fun batchesAreBoundedAndExcludeSpecialListsAndPromptNotes() {
         val peers=(1..80).map { b.copy(id="p$it",updated=it.toLong()) }
         val batch=tagBatch(a,peers+listOf(c.copy(id="shopping",checklist=true,listKind="shopping"),a.copy(id="prompt",promptTemplate=PromptTemplate.CHAT)))

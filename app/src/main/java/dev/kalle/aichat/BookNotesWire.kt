@@ -15,7 +15,7 @@ internal object BookNotesWire {
         fun json() = JSONObject().put("chapter", chapter).put("start", start).put("end", end)
             .put("quote", quote).put("page", page).put("percent", percent).put("pdfPoints",pdfPoints?.let { JSONArray(it) } ?: JSONObject.NULL).put("bookPage",bookPage ?: JSONObject.NULL)
     }
-    data class Entry(val id: String, val text: String, val passage: Passage? = null)
+    data class Entry(val id: String, val text: String, val passage: Passage? = null, val meta: String = "")
     fun passage(j: JSONObject) = Passage(j.getInt("chapter"), j.getInt("start"), j.getInt("end"),
         j.getString("quote"), j.getInt("page"), j.getDouble("percent"),
         j.optJSONArray("pdfPoints")?.let { p -> List(p.length()) { p.getInt(it) } },
@@ -24,12 +24,12 @@ internal object BookNotesWire {
             it.percent.isFinite() && it.percent in 0.0..100.0 && (it.bookPage==null || it.bookPage>0) && (it.pdfPoints==null || (it.pdfPoints.size==4 && it.pdfPoints.all { v -> v>=0 }))) { "Invalid passage" }
     }
     fun encode(rows: List<Entry>) = JSONArray(rows.map { JSONObject().put("id", it.id).put("text", it.text)
-        .put("passage", it.passage?.json() ?: JSONObject.NULL) }).toString()
+        .put("passage", it.passage?.json() ?: JSONObject.NULL).putRowMeta(it.meta) }).toString()
     fun decode(raw: String): List<Entry> {
         require(raw.length <= 500_000) { "Book notes are too large" }
         val j = JSONArray(raw)
         return List(j.length()) { i -> j.getJSONObject(i).let { Entry(it.getString("id"), it.getString("text"),
-            it.optJSONObject("passage")?.let(::passage)) } }.also { rows ->
+            it.optJSONObject("passage")?.let(::passage), it.rowMeta()) } }.also { rows ->
             require(rows.all { it.id.isNotBlank() } && rows.map { it.id }.distinct().size == rows.size) { "Invalid comment identities" }
         }
     }
@@ -41,6 +41,7 @@ internal object BookNotesWire {
             val b = old[row.id]; val a = next[row.id]
             if(b==null || a==null) row else row.copy(
                 text=if(b.text!=a.text) a.text else row.text,
+                meta=mergeRowMeta(row.meta, a.meta, b.meta),
                 passage=if(a.passage?.bookPage!=null && (b.passage?.bookPage!=a.passage.bookPage || b.passage?.percent!=a.passage.percent))
                     row.passage?.copy(bookPage=a.passage.bookPage,percent=a.passage.percent) else row.passage)
         }.toMutableList()

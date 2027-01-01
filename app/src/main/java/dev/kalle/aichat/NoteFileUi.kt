@@ -97,7 +97,7 @@ internal class NoteFileEditor(var controller: NotesController, initial: Note, co
 internal val LocalNoteFileEditor = staticCompositionLocalOf<NoteFileEditor?> { null }
 
 @Composable
-internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController, task: (Boolean) -> Unit, complete: Complete,
+internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController, task: (ActionPage.NoteEditor) -> Unit, complete: Complete,
     sorting: Boolean = false, busy: Boolean = false, keepLinked: Boolean = false, syncToKeep: (() -> Unit)? = null,
     activity: NotesActivity? = null, resync: (() -> Unit)? = null, keepEntry: KeepEntryActivity? = null,
     keepBusy: Boolean = false, openKeep: (() -> Unit)? = null, repair: ((NoteRepair) -> Unit)? = null) {
@@ -111,8 +111,14 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
         onDispose { lifecycle.lifecycle.removeObserver(observer); editor.stop() }
     }
     CompositionLocalProvider(LocalNoteFileEditor provides editor) {
-        NoteEditorContents(note, state, controller, task, complete, sorting, busy, keepLinked, syncToKeep,
-            activity, resync, keepEntry, keepBusy, openKeep, repair)
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Measure the space actually left by system bars, the keyboard and any notice.
+            val editorHeight = maxHeight
+            Column(Modifier.fillMaxSize()) {
+                NoteEditorContents(note, state, controller, task, complete, sorting, busy, keepLinked, syncToKeep,
+                    activity, resync, keepEntry, keepBusy, openKeep, repair, editorHeight)
+            }
+        }
     }
 }
 
@@ -121,7 +127,7 @@ internal fun NoteEditor(note: Note, state: NotesUi, controller: NotesController,
 internal fun NoteField(value: String, hint: String, change: (String) -> Unit, style: TextStyle, modifier: Modifier,
     singleLine: Boolean = false, next: (() -> Unit)? = null, notes: List<Note> = emptyList(), complete: Complete? = null,
     ruled: Boolean = false, highlight: TextRange? = null, mergeUp: (() -> Boolean)? = null, focusCursor: Int? = null,
-    split: ((TextRange) -> Unit)? = null, fileField: String? = null, fileBase: Int = 0) {
+    split: ((TextRange) -> Unit)? = null, fileField: String? = null, fileBase: Int = 0, liveText: (() -> String?)? = null) {
     val editor = LocalNoteFileEditor.current
     val attached = if (editor == null || fileField == null) emptyList() else editor.note.fieldFiles(fileField)
         .filter { it.offset >= fileBase && it.offset <= fileBase + value.length }
@@ -130,7 +136,7 @@ internal fun NoteField(value: String, hint: String, change: (String) -> Unit, st
     }
     if (editor == null || fileField == null) {
         NoteTextField(value, hint, change, style, modifier, singleLine, next, notes, complete, ruled, highlight,
-            mergeUp, focusCursor, split, cursor = { observe(0, it) })
+            mergeUp, focusCursor, split, cursor = { observe(0, it) }, liveText = liveText)
         return
     }
     // An attachment-only checklist occurrence is the file itself, without empty
@@ -155,7 +161,7 @@ internal fun NoteField(value: String, hint: String, change: (String) -> Unit, st
                     mergeUp.takeIf { index == 0 }, focusCursor?.takeIf { it in left..right }?.minus(left),
                     split?.let { action -> { range -> action(TextRange(range.start + left, range.end + left)) } },
                     cursor = { observe(left, it) }, showHint = attached.isEmpty() || index == 0 && value.isEmpty(),
-                    fillHeight = index == attached.size)
+                    fillHeight = index == attached.size, liveText = liveText.takeIf { attached.isEmpty() })
             }
             attached.getOrNull(index)?.let { file -> NoteFileView(file, editor!!) }
             start = end
@@ -165,6 +171,11 @@ internal fun NoteField(value: String, hint: String, change: (String) -> Unit, st
 
 @Composable
 internal fun NoteFileView(file: NoteFile, editor: NoteFileEditor) {
+    // Keep file positions visible and editable around the text. File actions need the full activity.
+    if (LocalFloatingInput.current != null) {
+        Text(file.name, Modifier.padding(vertical = 4.dp), style = Type.small, color = Mint)
+        return
+    }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var menu by remember(file.id) { mutableStateOf(false) }

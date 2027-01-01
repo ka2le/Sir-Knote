@@ -56,6 +56,10 @@ internal class ModelLibrary(private val context: Context, private val scope: Cor
     @Synchronized fun save(model: ModelFile) {
         require(model.draftTokens in MIN_MTP_DRAFT_TOKENS..MAX_MTP_DRAFT_TOKENS) { "Choose 1–16 draft tokens." }
         val files = (mutable.value.files.filterNot { it.uri == model.uri } + model).sortedBy { it.name.lowercase() }
+        persistFiles(files)
+    }
+
+    private fun persistFiles(files: List<ModelFile>) {
         val paired = files.map { main ->
             val companionName = modelCatalog.find { it.filename == main.name }?.companion?.let { id -> modelCatalog.find { it.id == id }?.filename }
             val companion = files.find { it.name == companionName }
@@ -85,6 +89,40 @@ internal class ModelLibrary(private val context: Context, private val scope: Cor
         } ?: error("Cannot read the model folder. Choose it again.")
     }
     private fun root(tree: Uri) = Docs.buildDocumentUriUsingTree(tree, Docs.getTreeDocumentId(tree))
+
+    // A package can be copied into an already granted folder while the app is closed.
+    // Only reconcile files in the direct, readable directory. Leave other grants alone.
+    suspend fun discoverPackages(): Set<Uri> = withContext(Dispatchers.IO) {
+        val folder = mutable.value.folder ?: return@withContext emptySet()
+        val entries = try { children(root(folder)) } catch (_: Exception) { return@withContext emptySet() }
+        val packages = entries.filter { specialistPackage(it.first) != null }
+        if (packages.isEmpty()) return@withContext emptySet()
+        for ((name, uri) in packages) {
+            if (mutable.value.files.any { it.uri == uri }) continue
+            try {
+                val expected = checkNotNull(specialistPackage(name))
+                if (resolver.openFileDescriptor(uri, "r")?.use { it.statSize } == expected.size) {
+                    save(ModelFile.select(context, uri, persist = false))
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { /* An incomplete copy can be scanned again. */ }
+        }
+        val dir = Docs.getTreeDocumentId(folder).trimEnd('/')
+        val ids = entries.mapTo(hashSetOf()) { Docs.getDocumentId(it.second) }
+        synchronized(this@ModelLibrary) {
+            val files = mutable.value.files
+            val missing = files.filter { file ->
+                if (!file.name.startsWith("willys-", true) && specialistPackage(file.name) == null) false
+                else if (file.uri.authority != folder.authority || !Docs.isDocumentUri(context, file.uri)) false
+                else {
+                    val id = Docs.getDocumentId(file.uri)
+                    id.substringBeforeLast('/', "") == dir && id !in ids
+                }
+            }.mapTo(hashSetOf()) { it.uri }
+            if (missing.isNotEmpty()) persistFiles(files.filterNot { it.uri in missing })
+            missing
+        }
+    }
 
     fun chooseFolder(tree: Uri) = launch {
         require(tree.authority == "com.android.externalstorage.documents") { "Choose a local folder in internal storage or on an SD card." }

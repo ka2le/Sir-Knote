@@ -19,7 +19,7 @@ import kotlinx.coroutines.delay
 internal data class NotesActivity(
     val message: String, val busy: Boolean = false, val failed: Boolean = false,
     val noteId: String? = null, val stamp: Long = System.nanoTime(),
-    val repair: NoteRepair? = null, val detail: String? = null,
+    val repair: NoteRepair? = null, val detail: String? = null, val routeId: String? = null,
 )
 
 // Detailed Keep diagnostics remain in its manager; the editor shares one small status area.

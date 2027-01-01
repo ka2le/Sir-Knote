@@ -75,7 +75,11 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         openLauncher(intent)
     }
-    override fun onStart() { super.onStart(); model.foreground() }
+    override fun onStart() {
+        super.onStart()
+        FloatingNoteService.close(this, model.notes)
+        model.foreground()
+    }
     override fun onStop() { model.background(); super.onStop() }
 
     private fun openLauncher(intent: Intent) {
@@ -91,9 +95,9 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun Workspace(vm: ChatViewModel, launcherRequest: Int, keep: KeepSync = vm.keep, bookNoteRequest: String? = null, bookCommentRequest: String? = null) {
-    val bookNoteState by vm.notes.ui.collectAsStateWithLifecycle()
-    LaunchedEffect(launcherRequest,bookNoteRequest,bookCommentRequest,bookNoteState.ready,bookNoteState.notes.any { it.id==bookNoteRequest }) {
-        if(bookNoteRequest != null && bookNoteState.ready && bookNoteState.notes.any { it.id==bookNoteRequest }) vm.notes.openBookNote(bookNoteRequest,bookCommentRequest)
+    val notesState by vm.notes.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(launcherRequest,bookNoteRequest,bookCommentRequest,notesState.ready,notesState.notes.any { it.id==bookNoteRequest }) {
+        if(bookNoteRequest != null && notesState.ready && notesState.notes.any { it.id==bookNoteRequest }) vm.notes.openBookNote(bookNoteRequest,bookCommentRequest)
     }
     val tab by vm.tab.collectAsStateWithLifecycle()
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -135,9 +139,8 @@ internal fun Workspace(vm: ChatViewModel, launcherRequest: Int, keep: KeepSync =
             NoteRepair.STORE_ORDER -> id?.let(vm.notes::showTags)
             NoteRepair.ROUTE -> id?.let { noteId ->
                 val state = vm.notes.ui.value
-                val note = state.notes.find { it.id == noteId }
-                val routes = state.notes.filter { it.effectiveKind() == "store_order" }
-                val route = routes.find { it.id == note?.storeOrderId } ?: routes.singleOrNull()
+                val failedId = noteFailures[noteId]?.routeId
+                val route = state.storeOrders.routes.find { it.id == failedId }
                 if (route != null) vm.notes.openRoute(route.id) else vm.notes.showTags(noteId)
             }
             NoteRepair.DETAILS -> pickModel()
@@ -145,7 +148,7 @@ internal fun Workspace(vm: ChatViewModel, launcherRequest: Int, keep: KeepSync =
     }
     val openTask: (ActionPage) -> Unit = { page ->
         focus.clearFocus()
-        if (page is ActionPage.NoteEditor && page.sort) vm.sortShoppingList(page.id) else vm.openTask(page)
+        if (page is ActionPage.NoteEditor && page.sort) vm.sortShoppingList(page.id, page.onceStoreOrderId) else vm.openTask(page)
     }
     holder.SaveableStateProvider(tab.name) {
         when (tab) {
@@ -175,6 +178,7 @@ internal fun Workspace(vm: ChatViewModel, launcherRequest: Int, keep: KeepSync =
         dragHandle = { BottomSheetDefaults.DragHandle(color = Line) }) {
         val localModel by vm.selectedLocal.collectAsStateWithLifecycle()
         SettingsSheet(ui, localModel?.name, pickModel, vm::setReplyStats, tab, openTags = { tagLibrary = true },
+            notes = notesState, setDefaultStoreOrder = vm.notes::setDefaultStoreOrder,
             openPrompts = { promptLibrary = true },
             openKeep = { keepTarget = null; keepManager = true },
             codexEnabled = codexEnabled, configureCodex = { codexEditor = true }, toggleCodex = { on ->

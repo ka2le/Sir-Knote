@@ -108,16 +108,18 @@ internal fun Instrumentation.overviewChecks(context: Context, largeText: Boolean
         stage = "pin menu and undo"
         hold("Groceries"); tap("Pin")
         await { controller.ui.value.notes.first { it.id == "b" }.pinned }
-        tap("Undo"); await { !controller.ui.value.notes.first { it.id == "b" }.pinned }
-        tap("Redo"); await { controller.ui.value.notes.first { it.id == "b" }.pinned }
+        tap("Groceries"); await { controller.ui.value.editor == "b" }
+        tap("Save and return to notes")
+        tap("Undo · Pin · Groceries"); await { !controller.ui.value.notes.first { it.id == "b" }.pinned }
+        tap("Redo · Pin · Groceries"); await { controller.ui.value.notes.first { it.id == "b" }.pinned }
         hold("Groceries"); tap("Unpin")
         stage = "hold and immediate movement reorders horizontally"
         drag("Groceries", bounds(label(fixtures[1].title)))
         check(order() == listOf("p", "b", "a", "c", "d")) { "Order after drag: ${order()}" }
         check(controller.ui.value.editor == null)
         capture("reordered")
-        tap("Undo"); check(order() == listOf("p", "a", "b", "c", "d"))
-        tap("Redo"); check(order() == listOf("p", "b", "a", "c", "d"))
+        tap("Undo · Move · Groceries"); check(order() == listOf("p", "a", "b", "c", "d"))
+        tap("Redo · Move · Groceries"); check(order() == listOf("p", "b", "a", "c", "d"))
         stage = "drag into pinned section pins"
         drag("Groceries", bounds(label("Pinned reference")), hold = 850)
         check(order().first() == "b" && controller.ui.value.notes.first { it.id == "b" }.pinned)
@@ -167,7 +169,14 @@ internal fun Instrumentation.overviewChecks(context: Context, largeText: Boolean
         stage = "delete from overview and undo"
         hold("Copy and delete me"); tap("Delete")
         await { controller.ui.value.notes.none { it.id == "c" } }
-        tap("Undo"); await { controller.ui.value.notes.any { it.id == "c" } }
+        val deletedOrder = order()
+        tap("Groceries"); await { controller.ui.value.editor == "b" }
+        sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        tap("Undo · Delete · Copy and delete me"); await { controller.ui.value.notes.any { it.id == "c" } }
+        tap("Groceries"); await { controller.ui.value.editor == "b" }
+        tap("Save and return to notes")
+        tap("Redo · Delete · Copy and delete me"); await { order() == deletedOrder }
+        tap("Undo · Delete · Copy and delete me"); await { controller.ui.value.notes.any { it.id == "c" } }
         stage = "saved order survives reload"
         await { NoteStore(context).use { it.load().first.overviewOrder() == controller.ui.value.notes.overviewOrder() } }
         stage = "tap still opens"

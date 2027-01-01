@@ -9,16 +9,16 @@ internal object BooksWire {
     const val URI = "content://$AUTHORITY/items"
     const val NOTE_ID = "linked-readwing-books-to-get"
     const val KIND = "books_to_get"
-    data class Row(val id: String, val text: String, val checked: Boolean = false)
+    data class Row(val id: String, val text: String, val checked: Boolean = false, val meta: String = "")
     fun encode(rows: List<Row>): String = JSONArray(rows.map {
-        JSONObject().put("id", it.id).put("text", it.text).put("checked", it.checked)
+        JSONObject().put("id", it.id).put("text", it.text).put("checked", it.checked).putRowMeta(it.meta)
     }).toString()
     fun decode(raw: String): List<Row> {
         require(raw.length <= 500_000) { "Book list is too large" }
         val array = JSONArray(raw)
         val rows = List(array.length()) { i ->
             val row = array.getJSONObject(i)
-            Row(row.getString("id"), row.getString("text"), row.getBoolean("checked"))
+            Row(row.getString("id"), row.getString("text"), row.getBoolean("checked"), row.rowMeta())
         }
         require(rows.all { it.id.isNotBlank() } && rows.map { it.id }.distinct().size == rows.size) { "Invalid book item IDs" }
         return rows
@@ -32,6 +32,7 @@ internal object BooksWire {
             val base = old[row.id]; val next = wanted[row.id]
             if (base == null || next == null) row else row.copy(
                 text = if (base.text != next.text) next.text else row.text,
+                meta = mergeRowMeta(row.meta, next.meta, base.meta),
                 checked = if (base.checked != next.checked) next.checked else row.checked)
         }.toMutableList()
         after.forEachIndexed { index, row ->

@@ -59,7 +59,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
     fun checkNoRedo() {
         waitForIdleSync()
         if (android.os.Build.VERSION.SDK_INT >= 33) uiAutomation.clearCache()
-        check(uiAutomation.rootInActiveWindow?.let { root -> find(root) { it.contentDescription == "Redo" } } == null) {
+        check(uiAutomation.rootInActiveWindow?.let { root -> find(root) { it.contentDescription?.toString()?.substringBefore(" · ") == "Redo" } } == null) {
             "Redo must be hidden when there is no action to redo"
         }
     }
@@ -67,7 +67,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
         await {
             if (android.os.Build.VERSION.SDK_INT >= 33) uiAutomation.clearCache()
             uiAutomation.rootInActiveWindow?.let { root ->
-                find(root) { it.contentDescription == "Undo" || it.contentDescription == "Redo" } == null
+                find(root) { it.contentDescription?.toString()?.substringBefore(" · ") in setOf("Undo", "Redo") } == null
             } == true
         }
     }
@@ -117,7 +117,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
         tap("Second fixture")
         check(!label("Undo").isEnabled)
         checkNoRedo()
-        tap("Check item")
+        tap("Check One item")
         await { vm.notes.ui.value.openNote!!.items.single().checked }
         check(label("Undo").isEnabled)
         capture("manual-undo")
@@ -169,25 +169,26 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
                 check(entry.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK))
                 tap(if (index == 0) "Pin" else "Unpin")
                 await { vm.notes.ui.value.notes.first { it.id == fixtures[0].id }.pinned == (index == 0) }
-                label("Undo")
+                val action = if (index == 0) "Pin" else "Unpin"
+                label("Undo · $action · First fixture")
                 checkNoRedo()
                 capture(if (index == 0) "overview-pin-undo" else "overview-unpin-undo")
-                tap("Undo")
+                tap("Undo · $action · First fixture")
                 await { vm.notes.ui.value.notes.first { it.id == fixtures[0].id }.pinned == (index != 0) }
-                label("Redo")
+                label("Redo · $action · First fixture")
                 capture("overview-redo")
-                tap("Redo")
+                tap("Redo · $action · First fixture")
                 await { vm.notes.ui.value.notes.first { it.id == fixtures[0].id }.pinned == (index == 0) }
                 checkNoRedo()
             }
             stage = "deletion Undo is reachable on its destination overview"
             tap("Third fixture"); tap("Note options"); tap("Delete")
-            label("Undo"); capture("overview-delete-undo")
-            tap("Undo")
+            label("Undo · Delete · Third fixture"); capture("overview-delete-undo")
+            tap("Undo · Delete · Third fixture")
             await { vm.notes.ui.value.notes.any { it.id == fixtures[2].id } }
-            tap("Redo")
+            tap("Redo · Delete · Third fixture")
             await { vm.notes.ui.value.notes.none { it.id == fixtures[2].id } }
-            tap("Undo")
+            tap("Undo · Delete · Third fixture")
             main { vm.notes.renameShown(mapOf(fixtures[1].id to "Renamed list", fixtures[2].id to "Renamed note")) }
             checkNoOverviewHistory()
             main { vm.notes.undo(); vm.notes.redo() }
@@ -307,7 +308,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
         tap("Notes")
         tap("Work") // Keep a filter active through the rename.
         tap("Settings"); tap("Tags")
-        val critters = bounds(label("CrittersRobotsDragons")); val idea = bounds(label("Idea"))
+        val critters = bounds(label("Projects")); val idea = bounds(label("Idea"))
         check(critters.top == idea.top && critters.left < idea.left) { "Tags are not in two columns" }
         capture("tags")
         tap("Work")
@@ -331,7 +332,7 @@ internal fun Instrumentation.workspaceChecks(context: Context, undoOnly: Boolean
         }
         stage = "two filter rows beside search"
         val search = bounds(label("Search"))
-        val allFilter = bounds(label("All")); val crdFilter = bounds(label("CrittersRobotsDragons"))
+        val allFilter = bounds(label("All")); val crdFilter = bounds(label("Projects"))
         check(allFilter.left > search.left && crdFilter.top > allFilter.top && allFilter.left == crdFilter.left)
         capture("short-filters")
         tap("All")

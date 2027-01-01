@@ -87,7 +87,7 @@ internal fun Instrumentation.sectionChecks(context: Context) = runBlocking {
         check(bounds(label("Reorder Milk")).top > bounds(label("Reorder Peas")).bottom)
         capture("sections")
         stage = "checking moves rows to the bottom and unchecking restores their section"
-        tap("Uncheck item")
+        tap("Uncheck Milk")
         await { controller.ui.value.openNote!!.items.none { it.checked } }
         check(bounds(label("Reorder Milk")).top < bounds(label("Reorder Bread")).top)
         tap("Undo")
@@ -120,8 +120,9 @@ internal fun Instrumentation.sectionChecks(context: Context) = runBlocking {
         check(!saturday.section && !saturday.checked)
         check(controller.ui.value.openNote!!.items.sectionColors()[saturday.id] == starterTags[2].color)
         sendKeyDownUpSync(KeyEvent.KEYCODE_BACK); delay(300)
-        stage = "drag divider changes inherited colors"
-        val from = bounds(label("Reorder Weekend")); val to = bounds(label("Reorder Pantry"))
+        stage = "drag Weekend between Pantry and Frozen with all three sections intact"
+        val beforeMove = controller.ui.value.openNote!!.items
+        val from = bounds(label("Reorder Weekend")); val to = bounds(label("Reorder Frozen"))
         val down = SystemClock.uptimeMillis()
         pointer(MotionEvent.ACTION_DOWN, from.exactCenterX(), from.exactCenterY(), down)
         for (step in 1..16) {
@@ -129,8 +130,9 @@ internal fun Instrumentation.sectionChecks(context: Context) = runBlocking {
             pointer(MotionEvent.ACTION_MOVE, from.exactCenterX(), from.exactCenterY() + (to.top + 2 - from.exactCenterY()) * step / 16, down)
         }
         pointer(MotionEvent.ACTION_UP, from.exactCenterX(), to.top + 2f, down)
-        await { controller.ui.value.openNote!!.items.indexOfFirst { it.id == added.id } == 1 }
-        check(controller.ui.value.openNote!!.items.sectionColors()[saturday.id] == null)
+        val expectedOrder = fixture.items.take(4) + beforeMove.takeLast(2) + fixture.items.drop(4)
+        await { controller.ui.value.openNote!!.items == expectedOrder }
+        check(controller.ui.value.openNote!!.items.sectionColors() == beforeMove.sectionColors())
         waitForIdleSync(); delay(300)
         capture("reordered")
         stage = "bulk checkbox changes skip dividers"

@@ -32,7 +32,7 @@ import java.text.NumberFormat
 
 @Composable
 internal fun SettingsSheet(ui: ChatUi, localModel: String?, pick: () -> Unit, setReplyStats: (Boolean) -> Unit, tab: WorkspaceTab,
-                           openTags: () -> Unit,
+                           openTags: () -> Unit, notes: NotesUi, setDefaultStoreOrder: (String) -> Unit,
                            openPrompts: () -> Unit, openKeep: () -> Unit, codexEnabled: Boolean,
                            configureCodex: () -> Unit, toggleCodex: (Boolean) -> Unit, switch: (WorkspaceTab) -> Unit) {
     Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 22.dp, end = 22.dp, bottom = 28.dp)) {
@@ -62,9 +62,42 @@ internal fun SettingsSheet(ui: ChatUi, localModel: String?, pick: () -> Unit, se
         SettingsRow("System prompts".ui(), openPrompts, icon = R.drawable.ic_note)
         SettingsSection("Organization & sync".ui())
         SettingsRow("Tags".ui(), openTags, icon = R.drawable.ic_tag, detail = "Notes & prompts".ui())
+        if (notes.ready) DefaultStoreOrder(notes.storeOrders, setDefaultStoreOrder)
         SettingsRow("Google Keep", openKeep, icon = R.drawable.ic_keep_sync)
         LanguageChoices()
     }
+}
+
+@Composable
+private fun DefaultStoreOrder(orders: StoreOrders, choose: (String) -> Unit) {
+    if (orders.routes.isEmpty()) return
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val reveal = remember { BringIntoViewRequester() }
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { expanded = !expanded }
+        .semantics { stateDescription = if (expanded) "Expanded".ui() else "Collapsed".ui() }
+        .heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        Glyph(R.drawable.ic_notes_sort, Modifier.padding(end = 12.dp).size(18.dp), Muted)
+        SettingsLabel("Default store order".ui(), if (expanded) "Lists with their own order keep it.".ui()
+            else orders.default?.let(orders::label) ?: "Choose store order".ui(), true)
+        Box(Modifier.width(52.dp), contentAlignment = Alignment.Center) {
+            Glyph(R.drawable.ic_back, Modifier.size(20.dp).rotate(if (expanded) 90f else -90f), Muted)
+        }
+    }
+    if (expanded) {
+        LaunchedEffect(Unit) {
+            withFrameNanos { }
+            reveal.bringIntoView()
+        }
+        Column(Modifier.bringIntoViewRequester(reveal).selectableGroup()) {
+            orders.routes.forEach { route ->
+                StoreOrderChoice(orders.label(route), orders.default?.id == route.id) {
+                    choose(route.id)
+                    expanded = false
+                }
+            }
+        }
+    }
+    Hairline(color = Rule)
 }
 
 @Composable

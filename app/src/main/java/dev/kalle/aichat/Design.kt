@@ -5,6 +5,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
@@ -123,6 +124,18 @@ internal fun SirKnoteTheme(content: @Composable () -> Unit) {
 
 internal val Corner = RoundedCornerShape(4.dp)
 
+// Notes geometry. Text starts and ends on the margin. Every trailing control is a 48 dp box held NotesEdge from
+// the side, which puts all of their glyphs on one line from the header down to the last row.
+internal val NotesMargin = 20.dp
+internal val NotesEdge = 4.dp
+internal val NotesIcon = 22.dp
+
+// Whatever has a colour in Notes is bound along its leading edge, like a page into its cover.
+internal fun Modifier.bound(color: Color?, wash: Float = 0f): Modifier = if (color == null) this else drawBehind {
+    if (wash > 0f) drawRect(color.copy(alpha = wash))
+    drawRect(color, size = Size(3.dp.toPx(), size.height))
+}
+
 @Composable
 internal fun Glyph(icon: Int, modifier: Modifier = Modifier.size(20.dp), color: Color = Muted) {
     Icon(painterResource(icon), contentDescription = null, modifier = modifier, tint = color)
@@ -131,8 +144,12 @@ internal fun Glyph(icon: Int, modifier: Modifier = Modifier.size(20.dp), color: 
 // Bare icons by default; the filled variant gives the primary action a neutral, high-contrast key.
 @Composable
 internal fun Tool(icon: Int, label: String, enabled: Boolean = true, filled: Boolean = false,
-                  tint: Color = Muted, iconSize: Dp = 20.dp, action: () -> Unit) {
-    Box(Modifier.size(48.dp).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = action)
+                  tint: Color = Muted, iconSize: Dp = 20.dp, onLongClickLabel: String? = null,
+                  onLongClick: (() -> Unit)? = null, action: () -> Unit) {
+    val click = if (onLongClick == null) Modifier.clickable(enabled = enabled, role = Role.Button, onClick = action)
+        else Modifier.combinedClickable(enabled = enabled, role = Role.Button, onClick = action,
+            onLongClickLabel = onLongClickLabel, onLongClick = onLongClick)
+    Box(Modifier.size(48.dp).clip(Corner).then(click)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         if (filled) Box(Modifier.size(40.dp).background(if (enabled) Ink else Line, Corner), contentAlignment = Alignment.Center) {
             Glyph(icon, Modifier.size(iconSize), color = if (enabled) Night else Muted)
@@ -146,25 +163,26 @@ internal fun Hairline(modifier: Modifier = Modifier, color: Color = Line) {
 }
 
 @Composable
-internal fun Caps(text: String, modifier: Modifier = Modifier, color: Color = Faint) {
-    Text(text.uppercase(), modifier, color = color, style = Type.caps, maxLines = 1, overflow = TextOverflow.Ellipsis)
+internal fun Caps(text: String, modifier: Modifier = Modifier, color: Color = Faint, maxLines: Int = 1) {
+    Text(text.uppercase(), modifier, color = color, style = Type.caps, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
 }
 
-// A square ledger tick instead of Material's rounded checkbox.
+// A square ledger tick instead of Material's rounded checkbox. A settled tick has been filed
+// with the finished rows: the mark stays sage, but its block no longer outweighs open work.
 @Composable
-internal fun Tick(checked: Boolean, label: String, onToggle: (() -> Unit)?, modifier: Modifier = Modifier) {
+internal fun Tick(checked: Boolean, label: String, onToggle: (() -> Unit)?, modifier: Modifier = Modifier, settled: Boolean = false) {
     val interactive = if (onToggle != null) Modifier.toggleable(checked, role = Role.Checkbox) { onToggle() } else Modifier
     Box(modifier.size(48.dp).then(interactive).semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
         Canvas(Modifier.size(18.dp)) {
             val radius = CornerRadius(3.dp.toPx())
             if (checked) {
-                drawRoundRect(Mint, cornerRadius = radius)
+                drawRoundRect(if (settled) Mint.copy(alpha = .16f) else Mint, cornerRadius = radius)
                 val mark = Path().apply {
                     moveTo(size.width * .25f, size.height * .53f)
                     lineTo(size.width * .43f, size.height * .70f)
                     lineTo(size.width * .76f, size.height * .33f)
                 }
-                drawPath(mark, Night, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                drawPath(mark, if (settled) Mint else Night, style = Stroke(1.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
             } else {
                 val width = 1.4.dp.toPx()
                 drawRoundRect(Muted, topLeft = Offset(width / 2, width / 2), size = Size(size.width - width, size.height - width),
@@ -177,11 +195,11 @@ internal fun Tick(checked: Boolean, label: String, onToggle: (() -> Unit)?, modi
 // An underlined field without a box, for search and quick entry.
 @Composable
 internal fun PlainField(value: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier,
-                        icon: Int? = R.drawable.ic_search, done: (() -> Unit)? = null,
+                        icon: Int? = R.drawable.ic_search, done: (() -> Unit)? = null, underline: Boolean = true,
                         trailing: (@Composable () -> Unit)? = null) {
     val style = Type.small.copy(fontSize = 15.sp, color = Ink)
     Row(modifier.heightIn(min = 48.dp).drawBehind {
-        drawLine(Line, Offset(0f, size.height), Offset(size.width, size.height), .6.dp.toPx())
+        if (underline) drawLine(Line, Offset(0f, size.height), Offset(size.width, size.height), .6.dp.toPx())
     }, verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) {
             Glyph(icon, Modifier.size(16.dp), Faint)

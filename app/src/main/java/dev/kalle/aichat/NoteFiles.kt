@@ -26,7 +26,9 @@ internal fun Note.fieldText(field: String): String? = when {
     else -> null
 }
 internal fun Note.withFieldText(field: String, text: String) = if (field == "body") copy(body = text)
-    else copy(items = items.map { if ("item:${it.id}" == field) it.copy(text = text) else it })
+    else copy(items = items.map {
+        if ("item:${it.id}" != field) it else if (effectiveKind() == "storage") it.withCardText(text) else it.copy(text = text)
+    })
 
 /** Ordinary edits keep file positions attached to the same surrounding text. */
 internal fun rebaseFileOffset(offset: Int, before: String, after: String): Int {

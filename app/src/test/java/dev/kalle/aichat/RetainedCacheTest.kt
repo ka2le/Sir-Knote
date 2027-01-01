@@ -1,10 +1,53 @@
 package dev.kalle.aichat
 
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.*
 import org.junit.Test
 import org.json.JSONObject
 
 class RetainedCacheTest {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test fun maintenanceSleepsWhenEmptyAndResumesAfterExpiryOrClear() = runTest {
+        val minute = 60_000L
+        val closed = mutableListOf<String>()
+        val cache = RetainedCache<String, String>(4, 5 * minute, { currentTime }, { closed += it })
+        var ticks = 0
+        val job = backgroundScope.launch { cache.maintain { ticks++; cache.prune() } }
+        fun minutes(count: Int) { advanceTimeBy(count * minute); runCurrent() }
+
+        minutes(60)
+        assertEquals(0, ticks)
+        cache.put("a", "first")
+        minutes(4)
+        assertEquals("first", cache["a"])
+        minutes(4)
+        assertTrue(closed.isEmpty())
+        minutes(1)
+        assertEquals(listOf("first"), closed)
+        minutes(60)
+        assertEquals(9, ticks)
+
+        cache.put("b", "second")
+        minutes(1)
+        cache.clear()
+        minutes(60)
+        assertEquals(10, ticks)
+        cache.put("c", "third")
+        minutes(5)
+        assertEquals(listOf("first", "second", "third"), closed)
+        assertEquals(15, ticks)
+        cache.put("d", "fourth")
+        runCurrent()
+        job.cancel()
+        minutes(6)
+        assertEquals(15, ticks)
+    }
+
     @Test fun idleExpiryAndEvictionCloseOnlyDiscardedContexts() {
         var time = 0L
         val closed = mutableListOf<String>()

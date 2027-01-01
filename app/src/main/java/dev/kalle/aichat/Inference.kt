@@ -11,6 +11,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.update
 import java.io.Closeable
 
@@ -65,6 +67,7 @@ internal class GgufStream(private val stop: StopRequest, private val text: (Stri
 }
 
 internal interface Loaded : Closeable {
+    val idleCache: RetainedCache<*, *>? get() = null
     suspend fun warm(mode: PromptMode, system: String, stop: StopRequest)
     suspend fun run(history: List<PairText>, question: String, mode: PromptMode, system: String, stop: StopRequest, grammar: String?,
                     output: (String) -> Unit): Rates
@@ -94,16 +97,40 @@ internal fun Double.validRate() = takeIf { it.isFinite() && it > 0 }
 internal class Inference(private val context: Context, private val cloud: CloudWorkbench? = null,
     private val diagnostics: BatteryDiagnostics? = null) {
     private val prompts = PromptSettings(context)
-    val requests = kotlinx.coroutines.flow.MutableStateFlow<Map<PromptMode, ModelRequest>>(emptyMap())
+    val requests = MutableStateFlow<Map<PromptMode, ModelRequest>>(emptyMap())
     private val gate = Mutex()
     private var selected: ModelFile? = null
     private var access: ModelAccess? = null
     private var draftAccess: ModelAccess? = null
-    private var engine: Loaded? = null
+    private val loaded = MutableStateFlow<Loaded?>(null)
+    private val engine get() = loaded.value
+    private val preferences = context.getSharedPreferences("chat", 0)
+    private val enabled = MutableStateFlow(preferences.getStringSet("prefixModels", null).orEmpty().toSet())
+    val prefixModels: kotlinx.coroutines.flow.StateFlow<Set<String>> get() = enabled
+
+    suspend fun setPrefix(model: ModelFile, on: Boolean, stop: StopRequest) = withContext(Dispatchers.IO) {
+        gate.withLock {
+            val id = model.prefixId
+            if (on) {
+                require(model.prefixCandidate)
+                load(model, stop, disk = true)
+                stop.check()
+            } else {
+                if (selected?.uri == model.uri && engine is DiskGemma) {
+                    (engine as DiskGemma).discardSnapshots()
+                    unload()
+                }
+                check(context.prefixFolder(model).deleteRecursively()) { "Could not delete the prompt cache." }
+            }
+            val ids = if (on) enabled.value + id else enabled.value - id
+            preferences.edit().putStringSet("prefixModels", ids).apply()
+            enabled.value = ids
+        }
+    }
 
     private fun unload() {
         try { engine?.close() } finally {
-            engine = null
+            loaded.value = null
             selected = null
             try { draftAccess?.close() } finally {
                 draftAccess = null
@@ -114,15 +141,26 @@ internal class Inference(private val context: Context, private val cloud: CloudW
     }
     suspend fun release() = withContext(Dispatchers.IO) { gate.withLock { unload() } }
 
-    private fun load(model: ModelFile, stop: StopRequest, status: (String) -> Unit = {}) {
+    private var loadedWithVision = false
+    private fun load(model: ModelFile, stop: StopRequest, status: (String) -> Unit = {}, disk: Boolean = false,
+                     images: Boolean = false) {
         stop.check()
-        if (selected == model) return
+        if (selected == model && (engine is DiskGemma) == disk && (!images || loadedWithVision)) return
         unload()
         status("Loading model…")
         val span = diagnostics?.ledger?.begin("Model load", "model required", model.diagnosticRuntime())
         span?.executing()
         try {
-            val file = ModelAccess.open(context, model, stop, status).also { access = it }.file
+            if (disk) {
+                loaded.value = DiskGemma.open(context, model, stop)
+                selected = model
+                diagnostics?.ledger?.note("Local runtime", if ((engine as DiskGemma).sortingMtp)
+                    "CPU · Gemma KV · sort MTP" else "CPU · Gemma KV · MTP off", "loaded", model.diagnosticRuntime())
+                span?.finish()
+                return
+            }
+            val opened = ModelAccess.open(context, model, stop, status).also { access = it }
+            val file = opened.file
             stop.check()
             NativeModelFiles.prepare(if (model.gguf) "libaichat.so" else "liblitert-lm.so")
             if (!model.gguf) NativeModelFiles.prepare("liblitertlm_jni.so")
@@ -130,7 +168,11 @@ internal class Inference(private val context: Context, private val cloud: CloudW
                 ModelAccess.open(context, ModelFile(model.draftUri, model.draftName ?: "MTP companion.gguf", true), stop, status)
                     .also { draftAccess = it }.file.absolutePath
             } else null
-            engine = if (model.gguf) Gguf(file.absolutePath, draft, model.draftTokens) else Lite.open(file.absolutePath, stop, model.mtp)
+            val packageInfo = specialistPackage(model.name)
+            loadedWithVision = images || packageInfo == null
+            loaded.value = if (model.gguf) Gguf(file.absolutePath, draft, model.draftTokens) else Lite.open(
+                file.absolutePath, stop, model.mtp, loadSpecialists(context, model, opened, stop, status),
+                includeVision = loadedWithVision, cache = if (packageInfo?.small == false) opened.weightCache() else null)
             selected = model
             diagnostics?.ledger?.note("Local runtime", if (engine is Lite) "${(engine as Lite).backend} · MTP ${(engine as Lite).mtpEnabled}" else "llama.cpp CPU", "loaded", model.diagnosticRuntime())
             span?.finish()
@@ -171,12 +213,18 @@ internal class Inference(private val context: Context, private val cloud: CloudW
         } }
     }
 
-    suspend fun pruneCaches() = withContext(Dispatchers.IO) {
-        // No event when there is no LiteRT engine to maintain.
-        if (engine is Lite) diagnostics.measure("Cache maintenance", "one-minute timer") { span -> gate.withLock {
-            span?.executing(); (engine as? Lite)?.pruneCaches()
-        } }
-        Unit
+    suspend fun maintainCaches(): Nothing = loaded.collectLatest { active ->
+        val cache = active?.idleCache ?: return@collectLatest
+        cache.maintain {
+            withContext(Dispatchers.IO) {
+                diagnostics.measure("Cache maintenance", "one-minute timer") { span -> gate.withLock {
+                    if (engine === active) {
+                        span?.executing()
+                        cache.prune()
+                    }
+                } }
+            }
+        }
     }
 
     suspend fun liteRuntimeInfo(): Triple<String, Boolean, Int>? = withContext(Dispatchers.IO) {
@@ -187,11 +235,14 @@ internal class Inference(private val context: Context, private val cloud: CloudW
                          status: (String) -> Unit, text: (String) -> Unit, mode: PromptMode = PromptMode.CHAT,
                          system: String = prompts.system(mode, emptyList()), grammar: String? = null,
                          followUpWarmup: FollowUpWarmup? = null, diagnosticReason: String = "request",
-                         attachments: List<ChatAttachment> = emptyList(), thinking: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
-        val hasImages = attachments.any { it.needsVision } || turns.any { t -> t.answer.isNotBlank() && t.attachments.any { it.needsVision } }
+                         attachments: List<ChatAttachment> = emptyList(), promptEnd: Int = system.length,
+                         thinking: (String) -> Unit = {}): Result = withContext(Dispatchers.IO) {
+        val currentImages = attachments.any { it.needsVision }
+        val selected = recentChatTurns(turns, model.uri.scheme == "codex", currentImages)
+        val hasImages = currentImages || selected.any { t -> t.attachments.any { it.needsVision } }
         require(!hasImages || model.vision) { "Choose a LiteRT model with vision for this conversation's images." }
-        val input = attachmentQuestion(context, question, attachments)
-        val expandedTurns = turns.map { it.copy(question = attachmentQuestion(context, it.question, it.attachments), answer = chatReply(it.answer).answer) }
+        val input = attachmentQuestion(question, attachments) { file -> file.readContent(true) { it.content(context) } }
+        val recent = expandChatHistory(selected) { stop.check(); it.content(context) }
         val category = when (mode) {
             PromptMode.CHAT -> "Chat reply"
             PromptMode.TAGS -> "Note tagging"
@@ -203,7 +254,7 @@ internal class Inference(private val context: Context, private val cloud: CloudW
         }
         diagnostics.measure(category, diagnosticReason, model.diagnosticRuntime(), stop) { span ->
         val inspectedInput = if (turns.isEmpty()) question else buildString {
-            turns.filter { it.answer.isNotBlank() }.takeLast(64).forEach { appendLine("User: ${it.question}\nAssistant: ${it.answer}\n") }
+            selected.forEach { appendLine("User: ${it.question}\nAssistant: ${it.answer}\n") }
             append("User: $question")
         }
         fun recordRequest() = requests.update { it + (mode to ModelRequest(mode, system, inspectedInput, model.name)) }
@@ -215,7 +266,7 @@ internal class Inference(private val context: Context, private val cloud: CloudW
             span?.executing()
             stop.check()
             recordRequest()
-            checkNotNull(cloud) { "Open Codex settings and continue with ChatGPT." }.infer(expandedTurns, input, system, stop, status, text,
+            checkNotNull(cloud) { "Open Codex settings and continue with ChatGPT." }.infer(recent, input, system, stop, status, text,
                 allowEmpty = mode == PromptMode.TASK || mode == PromptMode.SORT,
                 continueInBackground = mode == PromptMode.SORT, thinking = thinking).also {
                     recordReply(it); span?.tokens(it.metrics.inputTokens, it.metrics.outputTokens)
@@ -225,13 +276,39 @@ internal class Inference(private val context: Context, private val cloud: CloudW
             span?.executing()
             stop.check()
             val start = SystemClock.elapsedRealtime()
-            load(model, stop, status)
-            stop.check()
-            recordRequest()
-            status("Preparing reply…")
-            val history = expandedTurns.asSequence().filter { it.answer.isNotBlank() }.map { PairText(it.question, it.answer) }.toList().takeLast(64)
+            val disk = (mode == PromptMode.TAGS || mode == PromptMode.SORT) && turns.isEmpty() &&
+                attachments.isEmpty() && grammar == null && promptEnd > 0 && model.prefixCandidate && model.prefixId in enabled.value &&
+                (specialistPackage(model.name) == null || Specialist.select(mode, system) != null)
             var first: Long? = null
             var answer = ""
+            val cached = if (!disk) null else try {
+                load(model, stop, status, disk = true)
+                stop.check()
+                recordRequest()
+                status("Preparing reply…")
+                (engine as DiskGemma).runPrefix(input, mode, system, promptEnd, stop) { snapshot ->
+                    if (first == null && snapshot.isNotBlank()) first = SystemClock.elapsedRealtime()
+                    answer = snapshot
+                }
+            } catch (e: Throwable) {
+                if (e !is Exception && e !is LinkageError) throw e
+                unload()
+                stop.check()
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                Log.w("AIChatCache", "KV unavailable, using LiteRT-LM", e)
+                first = null
+                answer = ""
+                null
+            }
+            if (cached == null) {
+                load(model, stop, status, images = hasImages)
+                stop.check()
+                recordRequest()
+                status("Preparing reply…")
+            } else {
+                stop.check()
+                text(answer)
+            }
             val active = checkNotNull(engine)
             val streaming = java.util.concurrent.atomic.AtomicBoolean(true)
             var warming: Job? = null
@@ -239,7 +316,7 @@ internal class Inference(private val context: Context, private val cloud: CloudW
                 if (first == null && snapshot.isNotBlank()) first = SystemClock.elapsedRealtime()
                 answer = snapshot
                 text(snapshot)
-                if (mode == PromptMode.CHAT && active is Lite && warming == null && followUpWarmup != null &&
+                if (mode == PromptMode.CHAT && active is Lite && !active.hasSpecialists && warming == null && followUpWarmup != null &&
                     !stop.stopped && !followUpWarmup.stop.stopped) {
                     warming = launch(Dispatchers.IO) {
                         try {
@@ -252,10 +329,10 @@ internal class Inference(private val context: Context, private val cloud: CloudW
                     }
                 }
             }
-            val rates = if (hasImages) {
+            val rates = cached ?: if (hasImages) {
                 check(active is Lite) { "This runtime cannot read images." }
-                active.runImages(context, turns.filter { it.answer.isNotBlank() }.takeLast(64), question, attachments, system, stop, publish)
-            } else active.run(history, input, mode, system, stop, grammar, publish)
+                active.runImages(context, recent, input, attachments, system, stop, publish)
+            } else active.run(recent.map { PairText(it.question, it.answer) }, input, mode, system, stop, grammar, publish)
             streaming.set(false)
             val done = SystemClock.elapsedRealtime()
             warming?.join()

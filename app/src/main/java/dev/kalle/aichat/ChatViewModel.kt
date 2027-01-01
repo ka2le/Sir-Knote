@@ -19,10 +19,18 @@ internal data class PromptSnapshot(val applied: Map<PromptTemplate, String>, val
 
 private data class ShoppingSortTarget(
     val model: ModelFile, val note: Note, val route: Note, val system: String, val template: String,
+    val promptEnd: Int, val page: ActionPage.NoteEditor,
 ) {
-    val question = ShoppingSort(note, route).prompt(template)
+    val shopping = ShoppingSort(note, route, model.usesOrderFormat)
+    val question = shopping.prompt(template)
     val key = sortCacheKey(model.toString(), system, question, note.items.map { it.section })
+
+    fun matches(other: ShoppingSortTarget?) = other != null && page == other.page &&
+        route.id == other.route.id && key == other.key
 }
+
+// Keep existing bundles on their trained section-name contract.
+private val ModelFile.usesOrderFormat get() = !gguf && usesCompactShopping(name)
 private class ShoppingPreparation(
     val target: ShoppingSortTarget, val request: StopRequest, val result: Deferred<String>,
     val startNow: CompletableDeferred<Unit>,
@@ -53,6 +61,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     val modelLibrary = ModelLibrary(application, viewModelScope)
     private val store = ChatStore(application)
     private val attachmentStore = ChatAttachmentStore(application)
+    private var pendingImport: DraftImport? = null
     private var browsing: List<Long>? = null
     val diagnostics = BatteryDiagnostics(application, viewModelScope)
     val diagnosticsOpen = MutableStateFlow(false)
@@ -60,6 +69,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     val oneSend by lazy { OneSendController(application, viewModelScope) }
     val cloud = cloudFactory?.invoke(application, viewModelScope) ?: CloudWorkbench(application, viewModelScope)
     private val inference = Inference(application, cloud, diagnostics)
+    val prefixModels get() = inference.prefixModels
     private val promptSettings = PromptSettings(application)
     val codex = MutableStateFlow(prefs.getBoolean("codex", false))
     private var codexRequested = false
@@ -161,9 +171,9 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             else -> previewNote.actionDocument(mode == PromptMode.SORT)
         }
         val rules = if (template in setOf(PromptTemplate.NOTE_PAGE, PromptTemplate.LIST_PAGE)) template else doc.rules
-        val route = if (mode == PromptMode.SORT) runCatching { shoppingRoute(previewNote, state.notes) }.getOrNull() else null
+        val route = if (mode == PromptMode.SORT) runCatching { state.storeOrders.forSort(previewNote) }.getOrNull() else null
         val baseSystem = promptSettings.system(mode, state.notes, state.catalog,
-            exclude = previewNote.id.takeIf { mode in setOf(PromptMode.TASK, PromptMode.ASK, PromptMode.SORT) },
+            exclude = previewNote.id.takeIf { mode in setOf(PromptMode.TASK, PromptMode.ASK, PromptMode.SORT, PromptMode.TAGS) },
             pageRules = rules, storeOrder = route, overrides = mapOf(template to draft))
         val system = if (mode == PromptMode.FOLLOW_UP) followUpSystem(baseSystem, mutable.value.turns) else baseSystem
         val input = when {
@@ -222,7 +232,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             NoteRepair.MODEL -> "Choose a model"
             NoteRepair.CODEX -> "ChatGPT sign-in required"
             else -> shortActivityError(message)
-        }, failed = true, noteId = id, repair = repair, detail = message)
+        }, failed = true, noteId = id, repair = repair, detail = message, routeId = (e as? ActionProblem)?.routeId)
         notesActivity.value = activity
         noteFailures.update { it + ((id ?: "overview") to activity) }
     }
@@ -236,9 +246,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     val runningExperiment = activeExperiment.asStateFlow()
 
     init {
-        viewModelScope.launch {
-            while (isActive) { delay(60_000); inference.pruneCaches() }
-        }
+        viewModelScope.launch { inference.maintainCaches() }
         viewModelScope.launch {
             combine(notes.ui, prompts, ui.map { it.model }.distinctUntilChanged()) { _, _, _ -> Unit }.collect {
                 // Re-read on the main dispatcher: queued flow emissions may describe the
@@ -250,8 +258,8 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                 shoppingPreparations.values.toList().forEach { pending ->
                     val current = state.notes.find { it.id == pending.target.note.id }
                         ?.takeIf { model == pending.target.model }
-                        ?.let { runCatching { shoppingSortTarget(it.id) }.getOrNull() }
-                    if (current?.key != pending.target.key)
+                        ?.let { runCatching { shoppingSortTarget(pending.target.page) }.getOrNull() }
+                    if (!pending.target.matches(current))
                         cancelShoppingPreparation(pending.target.note.id, "list, route, context or model changed")
                 }
             }
@@ -371,8 +379,19 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         }
         action {
             refresh(prefs.getLong("chat", 0).takeIf { it != 0L })
-            // Inspect older library records that predate modality metadata.
-            if (savedModel != null && !savedModel.gguf) {
+            val removed = modelLibrary.discoverPackages()
+            if (savedModel != null && savedModel.uri in removed) {
+                val replacement = modelLibrary.state.value.models.firstOrNull {
+                    specialistPackage(it.name)?.small == true && savedModel.name.startsWith("willys-", true)
+                }
+                val edit = prefs.edit()
+                if (replacement == null) edit.remove("uri").remove("name").remove("gguf")
+                else edit.putString("uri", replacement.uri.toString()).putString("name", replacement.name).putBoolean("gguf", false)
+                edit.apply()
+                localModel = replacement
+                selectedLocal.value = replacement
+                if (!codex.value) mutable.update { it.copy(model = replacement) }
+            } else if (savedModel != null && !savedModel.gguf) {
                 val inspected = modelLibrary.import(savedModel.uri)
                 localModel = inspected
                 selectedLocal.value = inspected
@@ -477,20 +496,29 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         cancelFollowUp()
         mutable.update { it.copy(importingAttachments = true, attachmentError = null, attachmentModelRequired = false) }
         viewModelScope.launch {
-            val imported = mutableListOf<ChatAttachment>()
+            val pending = DraftImport(before.current)
+            pendingImport = pending
             try {
                 require(before.attachments.size + uris.size <= MAX_CHAT_ATTACHMENTS) { "Attach up to 8 files per message." }
-                withContext(Dispatchers.IO) { uris.forEach { imported += attachmentStore.import(it, before.model?.vision == true) } }
-                val combined = before.attachments + imported
-                require(combined.sumOf { it.pages } <= MAX_CHAT_ATTACHMENTS) { "Attach up to 8 images or PDF pages per message." }
-                prefs.edit().putString(attachmentKey(before.current), encodeAttachments(combined)).apply()
-                if (mutable.value.current == before.current) mutable.update { it.copy(attachments = combined) }
+                pending.run(before.attachments, load = { imported ->
+                    withContext(Dispatchers.IO) {
+                        uris.forEach {
+                            ensureActive()
+                            imported += attachmentStore.import(it, before.model?.vision == true)
+                        }
+                    }
+                }, save = { combined ->
+                    prefs.edit().putString(attachmentKey(pending.chat), encodeAttachments(combined)).apply()
+                    if (pending.visible(mutable.value.current)) mutable.update { it.copy(attachments = combined) }
+                }, remove = { files -> withContext(Dispatchers.IO) { attachmentStore.remove(files) } })
             } catch (e: Exception) {
-                withContext(NonCancellable + Dispatchers.IO) { attachmentStore.remove(imported) }
                 if (e is CancellationException) throw e
-                mutable.update { it.copy(attachmentError = e.localizedMessage ?: "Could not attach the selected files.",
+                if (pending.visible(mutable.value.current)) mutable.update { it.copy(attachmentError = e.localizedMessage ?: "Could not attach the selected files.",
                     attachmentModelRequired = e is AttachmentNeedsVision) }
-            } finally { mutable.update { it.copy(importingAttachments = false) } }
+            } finally {
+                pendingImport = null
+                mutable.update { it.copy(importingAttachments = false) }
+            }
         }
     }
     fun removeAttachment(id: String) {
@@ -550,6 +578,14 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     fun chooseSaved(model: ModelFile) = action {
         val checked = modelLibrary.import(model.uri)
         activateLocal(checked)
+    }
+
+    fun setDiskPrefix(enabled: Boolean) = action {
+        val model = localModel ?: return@action
+        cancelShoppingPreparations()
+        val stop = StopRequest().also { stopRequest = it }
+        if (enabled) mutable.update { it.copy(status = "Loading model…") }
+        inference.setPrefix(model, enabled, stop)
     }
 
     fun setMtp(enabled: Boolean) = action {
@@ -612,6 +648,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         refresh(mutable.value.current)
     }
     fun delete(id: Long) = action {
+        pendingImport?.deleted(id)
         mutable.update { it.copy(replyUndo = null) }
         val drafts = readAttachments(prefs.getString(attachmentKey(id), "[]"))
         withContext(Dispatchers.IO) {
@@ -690,22 +727,24 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         actionPage.value = null
     }
 
-    fun sortShoppingList(id: String) {
+    fun sortShoppingList(id: String, onceStoreOrderId: String? = null) {
         if (mutable.value.busy) return
         taskResult.value = null
-        openTask(ActionPage.NoteEditor(id, sort = true))
+        openTask(ActionPage.NoteEditor(id, sort = true, onceStoreOrderId = onceStoreOrderId))
         runTask("", edit = true)
     }
 
-    private fun shoppingSortTarget(id: String): ShoppingSortTarget {
+    private fun shoppingSortTarget(page: ActionPage.NoteEditor): ShoppingSortTarget {
+        val id = page.id
         val state = notes.ui.value
         val note = requireNotNull(state.notes.find { it.id == id }) { "The note no longer exists." }
         require(note.effectiveKind() == "shopping") { "AI store sorting is available on shopping lists." }
-        val route = shoppingRoute(note, state.notes)
-        val system = promptSettings.system(PromptMode.SORT, state.notes, state.catalog, id,
+        val route = state.storeOrders.forSort(note, page.onceStoreOrderId)
+        val model = requireNotNull(mutable.value.model)
+        val (system, end) = if (model.usesOrderFormat) PreparedPrompt(ShoppingSort(note, route, true).orderSystem())
+        else promptSettings.prepared(PromptMode.SORT, state.notes, state.catalog, id,
             note.actionDocument(true).rules, route)
-        return ShoppingSortTarget(requireNotNull(mutable.value.model), note, route, system,
-            promptSettings.get(PromptTemplate.SORT_REQUEST))
+        return ShoppingSortTarget(model, note, route, system, promptSettings.get(PromptTemplate.SORT_REQUEST), end, page)
     }
 
     private fun cancelShoppingPreparation(id: String, reason: String) {
@@ -720,7 +759,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
     }
 
     private fun prepareShoppingSort(target: ShoppingSortTarget, immediate: Boolean = false): ShoppingPreparation {
-        shoppingPreparations[target.note.id]?.takeIf { it.target.key == target.key && !it.request.stopped && !it.result.isCancelled }?.let {
+        shoppingPreparations[target.note.id]?.takeIf { it.target.matches(target) && !it.request.stopped && !it.result.isCancelled }?.let {
             if (immediate) { it.started = true; it.startNow.complete(Unit) }
             return it
         }
@@ -732,7 +771,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         val request = StopRequest()
         val startNow = CompletableDeferred<Unit>().also { if (immediate) it.complete(Unit) }
         val result = viewModelScope.async(start = CoroutineStart.LAZY) {
-            val shopping = ShoppingSort(target.note, target.route)
+            val shopping = target.shopping
             if (shopping.products.isEmpty()) return@async ""
             val question = target.question
             require(question.length <= 90_000) { "This page is too long for one action. Open a smaller selection." }
@@ -754,12 +793,22 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                     pending?.status = status
                     if (pageRequest === request) mutable.update { it.copy(status = status) }
                 }, {}, PromptMode.SORT, target.system, grammar = if (target.model.gguf) shopping.grammar() else null,
-                diagnosticReason = "preparing shopping list")
+                diagnosticReason = "preparing shopping list", promptEnd = target.promptEnd)
             request.check()
             check(!reply.limited) { "The response was cut off. Try a smaller edit." }
-            shopping.parse(reply.answer)
-            savedSorts.put(key, reply.answer)
-            reply.answer
+            val answer = shopping.completeOrder(reply.answer, isSpecialistBundle(target.model.name)) { system, prompt ->
+                request.check()
+                val retry = inference.generate(target.model, emptyList(), prompt, request,
+                    { status ->
+                        pending?.status = status
+                        if (pageRequest === request) mutable.update { it.copy(status = status) }
+                    }, {}, PromptMode.SORT, system, diagnosticReason = "placing omitted shopping item")
+                if (retry.limited) null else retry.answer
+            }
+            request.check()
+            shopping.parse(answer)
+            savedSorts.put(key, answer)
+            answer
         }
         return ShoppingPreparation(target, request, result, startNow).also {
             it.started = immediate
@@ -777,7 +826,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             var prepared: ShoppingPreparation? = null
             try {
                 if (mutable.value.model == null) throw ActionProblem("No model selected for sorting ${notes.ui.value.openNote?.heading.orEmpty()}.", NoteRepair.MODEL)
-                val target = shoppingSortTarget(page.id)
+                val target = shoppingSortTarget(page)
                 val pending = prepareShoppingSort(target, immediate = true).also { prepared = it }
                 val request = pending.request.also { pageRequest = it; stopRequest = it }
                 mutable.update { it.copy(status = pending.status) }
@@ -792,18 +841,19 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                     return@action
                 }
                 if (request.stopped || actionPage.value != page || notes.ui.value.editor != page.id) return@action
-                check(target.key == shoppingSortTarget(page.id).key) { "The list, context or store route changed while working. Run the sort again." }
-                val matches = ShoppingSort(target.note, target.route).parse(answer)
+                val current = shoppingSortTarget(page)
+                check(target.matches(current)) { "The list, context or store route changed while working. Run the sort again." }
+                val matches = current.shopping.parse(answer)
                 taskResult.value = when {
-                    ShoppingSort(target.note, target.route).products.isEmpty() -> TaskOutcome("No products to sort.")
+                    current.shopping.products.isEmpty() -> TaskOutcome("No products to sort.")
                     matches.fields.isEmpty() -> TaskOutcome("No rows moved.", details = matches.details)
                     else -> applyTask(page, matches.fields).copy(text = "Sorted by ${target.route.heading}.", details = matches.details)
                 }
-                val completedShoppingTarget = shoppingSortTarget(page.id)
+                val completedShoppingTarget = shoppingSortTarget(page)
                 // Reindex classifications after applying the order so reopening the
                 // now-sorted list (including after a restart) reuses the same answer.
                 savedSorts.put(completedShoppingTarget.key,
-                    ShoppingSort(target.note, target.route).rebase(answer, completedShoppingTarget.note))
+                    current.shopping.rebase(answer, completedShoppingTarget.note))
                 diagnostics.ledger.note("Shopping result used", "sort button", "used", target.model.diagnosticRuntime())
                 notesActivity.value = NotesActivity(if (matches.fields.isEmpty()) "No change" else "Sorted", noteId = page.id)
                 noteFailures.update { it - page.id }
@@ -994,13 +1044,15 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         if (before.importingAttachments) return@action
         val attachments = if (retry) last!!.attachments else before.attachments
         if (question.isEmpty() && attachments.isEmpty()) return@action
-        if (!model.vision && (attachments.any { it.needsVision } || before.turns.any { t -> t.answer.isNotBlank() && t.attachments.any { it.needsVision } })) {
+        val history = if (retry) before.turns.dropLast(1) else before.turns
+        if (!model.vision && (attachments.any { it.needsVision } ||
+                recentChatTurns(history, model.uri.scheme == "codex", false).any { t -> t.attachments.any { it.needsVision } })) {
             mutable.update { it.copy(attachmentError = "This conversation contains images. Choose a LiteRT model with vision to send.", attachmentModelRequired = true) }
             return@action
         }
         withContext(Dispatchers.IO) { attachments.forEach { file ->
-            file.content(getApplication())
-            check(file.images(getApplication()).all { it.isFile }) { "${file.name} is missing. Remove it and attach the file again." }
+            file.readContent(saved = retry) { it.content(getApplication()) }
+            if (file.images(getApplication()).any { !it.isFile }) throw file.unavailable(saved = retry)
         } }
         val (chat, turn) = if (retry) checkNotNull(before.current) to last!!.id
             else withContext(Dispatchers.IO) { store.begin(before.current, question, model.name, attachments) }
@@ -1011,7 +1063,8 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
         if (!retry && mutable.value.draft == input) writeDraft("")
         val stop = StopRequest()
         stopRequest = stop
-        mutable.update { it.copy(running = turn, live = "", liveThinking = "", status = "Preparing reply…", replyUndo = if (replaceExisting) last else null) }
+        val original = last.takeIf { retry && replaceExisting }
+        mutable.update { it.copy(running = turn, live = "", liveThinking = "", status = "Preparing reply…", replyUndo = null) }
         refresh(chat)
         var answer = ""
         var thinking = ""
@@ -1023,7 +1076,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                 StopRequest().also { followUpWarmStop = it })
         } else null
         try {
-            val result = inference.generate(model, before.turns.filter { it.id < turn }, question, stop,
+            val result = inference.generate(model, history, question, stop,
                 status = { status -> mutable.update { it.copy(status = if (stop.stopped) "Stopping…" else status) } },
                 text = { snapshot ->
                     answer = snapshot
@@ -1039,6 +1092,7 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
                 })
             answer = result.answer
             metrics = result.metrics
+            stop.check()
             check(result.limited || chatReply(answer).answer.isNotBlank()) { "The model did not finish its answer." }
             outcome = if (result.limited) "limit" else "complete"
         } catch (e: CancellationException) {
@@ -1052,9 +1106,12 @@ internal class ChatViewModel @JvmOverloads constructor(application: Application,
             error(e)
         } finally {
             val reply = chatReply(answer)
-            withContext(NonCancellable + Dispatchers.IO) {
-                store.finish(turn, reply.answer, outcome, model.name, metrics, combinedThinking(thinking, reply.thinking))
+            val undo = saveChatReply(original, outcome, reply.answer, stop) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    store.finish(turn, reply.answer, outcome, model.name, metrics, combinedThinking(thinking, reply.thinking))
+                }
             }
+            mutable.update { it.copy(replyUndo = undo) }
             refresh(chat)
         }
     }

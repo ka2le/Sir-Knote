@@ -13,13 +13,13 @@ android {
         applicationId = "dev.kalle.aichat"
         minSdk = 28
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.4.1"
+        versionCode = 7
+        versionName = "0.7"
         testInstrumentationRunner = "dev.kalle.aichat.NotesChecks"
         ndk { abiFilters += "arm64-v8a" }
         externalNativeBuild {
             cmake {
-                targets += listOf("aichat", "aichat_model_files", "aichat_litert")
+                targets += listOf("aichat", "aichat_model_files", "aichat_litert", "aichat_prefix")
                 arguments += "-DANDROID_STL=c++_static"
             }
         }
@@ -30,7 +30,6 @@ android {
             version = "3.31.6"
         }
     }
-    signingConfigs.getByName("debug") { storeFile = rootProject.file(".signing/aichat.keystore") }
     // A normal checkout uses Android's local debug key. Release keys stay outside Git.
     val releaseStore = providers.environmentVariable("SIRKNOTE_KEYSTORE").orNull
     if (releaseStore != null) {
@@ -42,7 +41,6 @@ android {
         }
         buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("release") }
     }
-    buildTypes.getByName("release") { signingConfig = signingConfigs.getByName("debug"); isDebuggable = false }
     buildFeatures { compose = true }
     sourceSets.getByName("androidTest").assets.srcDir(layout.buildDirectory.dir("gemma4-audit"))
     compileOptions {
@@ -62,6 +60,7 @@ chaquopy {
 }
 dependencies {
     implementation(files(
+        "../third_party/litert-2.4.2.aar",
         "../third_party/commonmark-0.28.0.jar",
         "../third_party/commonmark-ext-gfm-strikethrough-0.28.0.jar",
     ))

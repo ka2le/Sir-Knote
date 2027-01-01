@@ -40,13 +40,20 @@ internal fun theme(text: String, kind: String): String {
 }
 
 internal data class StorageBox(val label: String, val contents: String)
-internal fun storageBox(text: String): StorageBox? =
-    Regex("""^\s*(\d+(?:\s*\([^)]*\))?)\s*[-–—]\s*(.*)$""", RegexOption.DOT_MATCHES_ALL)
-        .matchEntire(text)?.let { StorageBox(it.groupValues[1], it.groupValues[2]) }
+private val boxPattern = Regex("""^(\s*\d+(?:\s*\([^)]*\))?| \([^)]*\))\s*[-–—][ \t]?(.*)$""", RegexOption.DOT_MATCHES_ALL)
+internal fun storageBox(text: String): StorageBox? {
+    // The editor writes this exact separator. A bare dash/bullet is still an ordinary item.
+    if (text.startsWith(" - ")) return StorageBox("", text.drop(3))
+    return boxPattern.matchEntire(text)?.let {
+        val label = it.groupValues[1]
+        StorageBox(if (label.startsWith(" (")) label else label.trimStart(), it.groupValues[2])
+    }
+}
 
 // Only an explicit selection enables a specialised list view.
+internal val knownListKinds = setOf("plain", "store_order", "storage", BooksWire.KIND, BookNotesWire.KIND, PodcastNotesWire.KIND, TimestampedList.KIND) + FoodWire.kinds
 internal fun Note.effectiveKind(): String =
-    if (checklist && listKind in setOf("shopping", "store_order", "storage", TimestampedList.KIND, BooksWire.KIND, BookNotesWire.KIND, PodcastNotesWire.KIND)) listKind else "plain"
+    if (checklist && listKind in knownListKinds) listKind else "plain"
 
 internal fun Note.allowsAutoTag(synced: Boolean): Boolean =
     promptTemplate == null && effectiveKind() == "plain" && !(checklist && synced && tags.isNotEmpty())
@@ -92,15 +99,6 @@ internal fun contextText(notes: List<Note>, exclude: String? = null): String {
     val attached = notes.filter { it.alwaysContext && it.hasContent && it.id != exclude }.sortedBy { it.id }
     if (attached.isEmpty()) return ""
     return org.json.JSONArray(attached.map { it.contextDocument() }).toString()
-}
-
-internal fun shoppingRoute(note: Note, notes: List<Note>): Note {
-    val routes = notes.filter { it.id != note.id && it.effectiveKind() == "store_order" }
-    val route = if (note.storeOrderId != null) routes.find { it.id == note.storeOrderId }
-        else routes.singleOrNull()
-    if (route == null) throw ActionProblem("No store order selected for ${note.heading}.", NoteRepair.STORE_ORDER)
-    if (route.items.none { it.text.isNotBlank() }) throw ActionProblem("${route.heading} is empty. Add the route sections in order.", NoteRepair.ROUTE)
-    return route
 }
 
 internal fun completionCandidates(input: String, notes: List<Note>, questions: List<String> = emptyList()): List<String> {

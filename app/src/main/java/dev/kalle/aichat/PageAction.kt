@@ -6,7 +6,7 @@ import org.json.JSONObject
 internal data class TaskOutcome(val text: String, val answer: Boolean = false, val undo: (suspend () -> Unit)? = null, val details: String? = null)
 
 internal sealed interface ActionPage {
-    data class NoteEditor(val id: String, val sort: Boolean = false) : ActionPage
+    data class NoteEditor(val id: String, val sort: Boolean = false, val onceStoreOrderId: String? = null) : ActionPage
     data class Notes(val ids: List<String>) : ActionPage
     data class Conversation(val id: Long?) : ActionPage
     data object History : ActionPage
@@ -102,7 +102,8 @@ internal fun Note.applyFields(fields: Map<String, String>): Note {
         val checked = fields["checked_${i+1}"]?.let {
             it.lowercase().toBooleanStrictOrNull() ?: throw IllegalArgumentException("Expected true or false for the checkbox.")
         }
-        row.copy(text = fields["item_${i+1}"] ?: row.text, checked = !row.section && (checked ?: row.checked))
+        row.copy(text = fields["item_${i+1}"] ?: row.text, checked = !row.section && (checked ?: row.checked),
+            checkedAt = if (row.checked && checked != false) row.checkedAt else 0)
     }
     fields["order"]?.let { order ->
         val indices = order.split(",").map { it.trim().toIntOrNull()?.minus(1) }

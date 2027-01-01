@@ -57,7 +57,7 @@ private fun VersionTextLine(line: VersionLine, notes: List<Note>, showMarker: Bo
         noteColour != null -> ui("Note colour: @1", versionColourName(noteColour))
         line.field == VersionField.SECTION_COLOUR -> ui("Section colour: @1", sectionColour?.let(::versionColourName) ?: "Default".ui()) +
             if (line.text.endsWith("true")) " · Rows below".ui() else " · Section only".ui()
-        line.field == VersionField.STORE_ORDER -> ui("Store order: @1", notes.find { it.id == line.text.substringAfter("Store order: ") }?.displayHeading ?: "Unavailable list".ui())
+        line.field == VersionField.STORE_ORDER -> ui("Store order: @1", StoreOrders(notes).routes.find { it.id == line.text.substringAfter("Store order: ") }?.displayHeading ?: "Unavailable list".ui())
         line.field == VersionField.KIND && line.text == "Note · plain" -> "Note".ui()
         line.field == VersionField.KIND && line.text == "List · plain" -> "General list".ui()
         line.field == VersionField.KIND && line.text == "List · shopping" -> "Shopping list".ui()
@@ -134,15 +134,15 @@ internal fun NoteVersionScreen(id: String, controller: NotesController, dismiss:
         BackHandler { if (choosingComparison) choosingComparison = false else leave() }
         Column(Modifier.fillMaxSize().background(Night).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
             Row(Modifier.fillMaxWidth().zIndex(1f).background(Night).heightIn(min = 56.dp).padding(end = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-                Tool(R.drawable.ic_back, "Return to note".ui(), tint = Ink, action = leave)
+                Tool(R.drawable.ic_notes_back, "Return to note".ui(), tint = Ink, iconSize = NotesIcon, action = leave)
                 Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
                     Text("History".ui(), style = Type.heading, color = Ink)
                     note?.let { Text(it.heading, style = Type.small, color = Muted) }
                 }
                 if (state.undo?.label == "Summary edited" && state.undo?.afterIds == setOf(id))
-                    Tool(R.drawable.ic_undoall, "Undo summary edit".ui(), tint = Mint) { clearEditing(); controller.undo() }
+                    Tool(R.drawable.ic_notes_undo, "Undo summary edit".ui(), tint = Mint, iconSize = NotesIcon) { clearEditing(); controller.undo() }
                 if (state.redo?.label == "Summary edited" && state.redo?.afterIds == setOf(id))
-                    Tool(R.drawable.ic_redo, "Redo summary edit".ui(), tint = Mint) { clearEditing(); controller.redo() }
+                    Tool(R.drawable.ic_notes_redo, "Redo summary edit".ui(), tint = Mint, iconSize = NotesIcon) { clearEditing(); controller.redo() }
             }
             Hairline()
             error?.let { Notice(it, Danger, action = "Retry".ui(), onAction = { retry++ }) }

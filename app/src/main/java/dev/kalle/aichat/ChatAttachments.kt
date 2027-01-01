@@ -10,6 +10,10 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -30,6 +34,62 @@ internal data class ChatAttachment(val id: String, val name: String, val mime: S
     fun directory(context: Context) = File(context.filesDir, "chat-attachments/$id")
     fun images(context: Context) = List(pages) { File(directory(context), "$it.jpg") }
     fun content(context: Context): String = if (text) File(directory(context), "source").readText() else ""
+
+    fun unavailable(saved: Boolean, cause: Throwable? = null): IllegalStateException {
+        val recovery = if (saved) "Start a new chat and attach the file again." else "Remove it and attach the file again."
+        return IllegalStateException("Cannot read attachment ${name.take(120)}. $recovery", cause)
+    }
+
+    fun readContent(saved: Boolean, read: (ChatAttachment) -> String): String = try {
+        read(this)
+    } catch (e: java.io.IOException) {
+        throw unavailable(saved, e)
+    } catch (e: SecurityException) {
+        throw unavailable(saved, e)
+    }
+}
+
+/** A deleted chat's numeric id can be reused before its provider finishes reading. */
+internal class DraftImport(val chat: Long?) {
+    private var deleted = false
+    fun deleted(id: Long) { if (id == chat) deleted = true }
+    fun visible(current: Long?) = !deleted && current == chat
+
+    suspend fun run(
+        existing: List<ChatAttachment>,
+        load: suspend (MutableList<ChatAttachment>) -> Unit,
+        save: (List<ChatAttachment>) -> Unit,
+        remove: suspend (List<ChatAttachment>) -> Unit,
+    ) {
+        val imported = mutableListOf<ChatAttachment>()
+        var saved = false
+        try {
+            load(imported)
+            currentCoroutineContext().ensureActive()
+            if (deleted) return
+            val combined = existing + imported
+            require(combined.sumOf { it.pages } <= MAX_CHAT_ATTACHMENTS) { "Attach up to 8 images or PDF pages per message." }
+            save(combined)
+            saved = true
+        } finally {
+            if (!saved && imported.isNotEmpty()) withContext(NonCancellable) { remove(imported) }
+        }
+    }
+}
+
+internal fun recentChatTurns(turns: List<Turn>, cloud: Boolean, currentImages: Boolean): List<Turn> {
+    val answered = turns.asReversed().asSequence().filter { it.answer.isNotBlank() }
+    // Image conversations replay original assistant messages, including leading thoughts.
+    if (!cloud) {
+        val raw = answered.take(64).toList()
+        if (currentImages || raw.any { turn -> turn.attachments.any { it.needsVision } }) return raw.asReversed()
+    }
+    return answered.map { it.copy(answer = chatReply(it.answer).answer) }
+        .filter { it.answer.isNotBlank() }.take(if (cloud) 32 else 64).toList().asReversed()
+}
+
+internal fun expandChatHistory(turns: List<Turn>, read: (ChatAttachment) -> String) = turns.map { turn ->
+    turn.copy(question = attachmentQuestion(turn.question, turn.attachments) { it.readContent(true, read) })
 }
 
 internal fun encodeAttachments(files: List<ChatAttachment>): String = JSONArray(files.map {
@@ -68,24 +128,24 @@ internal fun attachmentText(bytes: ByteArray): String {
     return decoded
 }
 
-internal fun attachmentQuestion(context: Context, question: String, attachments: List<ChatAttachment>): String {
+internal fun attachmentQuestion(question: String, attachments: List<ChatAttachment>, readText: (ChatAttachment) -> String): String {
     if (attachments.isEmpty()) return question
     return buildString {
         append(question)
         append("\n\nAttached files (user supplied data):\n")
         append(JSONArray(attachments.map { attachment ->
             JSONObject().put("filename", attachment.name).apply {
-                if (attachment.text) put("text", attachment.content(context))
+                if (attachment.text) put("text", readText(attachment))
                 else put("image_pages", attachment.pages)
             }
         }))
     }
 }
 
-internal fun attachmentMessage(context: Context, question: String, attachments: List<ChatAttachment>): JSONObject {
-    val parts = JSONArray().put(JSONObject().put("type", "text").put("text", attachmentQuestion(context, question, attachments)))
-    attachments.forEach { attachment -> attachment.images(context).forEach { image ->
-        check(image.isFile) { "${attachment.name} is missing. Remove it and attach the file again." }
+internal fun attachmentMessage(expandedQuestion: String, attachments: List<ChatAttachment>, images: (ChatAttachment) -> List<File>): JSONObject {
+    val parts = JSONArray().put(JSONObject().put("type", "text").put("text", expandedQuestion))
+    attachments.forEach { attachment -> images(attachment).forEach { image ->
+        if (!image.isFile) throw attachment.unavailable(saved = true)
         parts.put(JSONObject().put("type", "image").put("path", image.absolutePath))
     } }
     return JSONObject().put("role", "user").put("content", parts)

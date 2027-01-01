@@ -30,9 +30,12 @@ internal data class KeepContent(val title: String, val body: String, val items: 
     fun applyTo(note: Note, itemIds: Map<String, String> = emptyMap()): Note {
         val existing = note.items.associateBy { itemIds[it.id] ?: it.id }
         return note.copy(title = title, body = body, checklist = items != null, items = items?.map { row ->
-        (existing[row.id] ?: CheckItem(id = row.id, section = row.section,
+        val old = (existing[row.id] ?: CheckItem(id = row.id, section = row.section,
             timestamp = System.currentTimeMillis().takeIf { !row.section && note.effectiveKind() == TimestampedList.KIND }))
-            .copy(text = row.text, checked = row.checked && !row.section, section = row.section)
+        old.copy(text = row.text, checked = row.checked && !row.section, section = row.section,
+            // Keep can turn an existing item into a heading without changing its ID.
+            colorBelow = old.colorBelow || (row.section && !old.section && old.sectionColor == null),
+            checkedAt = if (old.checked && row.checked && !row.section) old.checkedAt else 0)
         } ?: emptyList())
     }
     companion object { fun read(json: JSONObject): KeepContent {
@@ -141,7 +144,12 @@ internal class PhoneKeepRemote(private val context: Context, private val diagnos
     }
     override suspend fun call(method: String, account: KeepAccount, vararg args: String): JSONObject = withContext(Dispatchers.IO) {
         synchronized(PhoneKeepRemote::class.java) {
-            if (!Python.isStarted()) Python.start(AndroidPlatform(context.applicationContext))
+            if (!Python.isStarted()) {
+                // Floating an editor backgrounds the activity. There is no in-memory
+                // catalogue to release until Keep has actually started its runtime.
+                if (method == "clear_catalog") return@withContext JSONObject()
+                Python.start(AndroidPlatform(context.applicationContext))
+            }
         }
         val bridge = Python.getInstance().getModule("keep_bridge")
         val recording = diagnostics?.state?.value?.recording == true
